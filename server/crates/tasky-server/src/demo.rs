@@ -121,6 +121,7 @@ impl Seed {
         self.add(EntityData::Item(ItemData {
             name: name.into(),
             category: Some(category.into()),
+            category_id: None,
             default_unit: unit.map(Into::into),
         }))
     }
