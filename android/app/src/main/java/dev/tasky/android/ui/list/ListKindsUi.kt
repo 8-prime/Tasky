@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -129,7 +130,10 @@ fun NewListDialog(onDismiss: () -> Unit, onCreate: (String, ListKind) -> Unit) {
     )
 }
 
-/** A checklist: an input row to add entries, then unchecked entries, then checked ones. */
+/**
+ * A checklist: an input row to add entries, then unchecked entries, then checked ones under a
+ * "Checked (n)" header with a "Clear checked" button (like grocery lists).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChecklistContent(
@@ -139,7 +143,9 @@ fun ChecklistContent(
     onAdd: (String) -> Unit,
     onToggle: (ListEntryRow) -> Unit,
     onLongPress: (ListEntryRow) -> Unit,
+    onClearChecked: () -> Unit,
 ) {
+    val (checked, open) = entries.partition { it.checked }
     var text by rememberSaveable { mutableStateOf("") }
     val submit = {
         if (text.isNotBlank()) {
@@ -177,28 +183,51 @@ fun ChecklistContent(
                 )
             }
         }
-        items(entries, key = { it.id }) { entry ->
-            val by = entry.checkedBy?.let { members[it] ?: stringResource(R.string.someone) }
-            ListItem(
-                modifier = Modifier.combinedClickable(onClick = { onToggle(entry) }, onLongClick = { onLongPress(entry) }),
-                leadingContent = { Checkbox(checked = entry.checked, onCheckedChange = { onToggle(entry) }) },
-                headlineContent = {
-                    Text(
-                        entry.text,
-                        textDecoration = if (entry.checked) TextDecoration.LineThrough else null,
-                        color = if (entry.checked) LocalContentColor.current.copy(alpha = 0.6f) else LocalContentColor.current,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                supportingContent = if (entry.checked && by != null) {
-                    { Text(stringResource(R.string.list_checked_by, by)) }
-                } else {
-                    null
-                },
-            )
+        items(open, key = { it.id }) { entry ->
+            ChecklistEntry(entry, members, onToggle, onLongPress)
+        }
+        if (checked.isNotEmpty()) {
+            item(key = "checked-header") {
+                Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionHeader(pluralStringResource(R.plurals.list_checked_count, checked.size, checked.size), Modifier.weight(1f))
+                    TextButton(onClick = onClearChecked) { Text(stringResource(R.string.list_clear_checked)) }
+                }
+            }
+            items(checked, key = { it.id }) { entry ->
+                ChecklistEntry(entry, members, onToggle, onLongPress)
+            }
         }
     }
+}
+
+/** One checklist entry; tap toggles, long-press edits. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChecklistEntry(
+    entry: ListEntryRow,
+    members: Map<String, String>,
+    onToggle: (ListEntryRow) -> Unit,
+    onLongPress: (ListEntryRow) -> Unit,
+) {
+    val by = entry.checkedBy?.let { members[it] ?: stringResource(R.string.someone) }
+    ListItem(
+        modifier = Modifier.combinedClickable(onClick = { onToggle(entry) }, onLongClick = { onLongPress(entry) }),
+        leadingContent = { Checkbox(checked = entry.checked, onCheckedChange = { onToggle(entry) }) },
+        headlineContent = {
+            Text(
+                entry.text,
+                textDecoration = if (entry.checked) TextDecoration.LineThrough else null,
+                color = if (entry.checked) LocalContentColor.current.copy(alpha = 0.6f) else LocalContentColor.current,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        supportingContent = if (entry.checked && by != null) {
+            { Text(stringResource(R.string.list_checked_by, by)) }
+        } else {
+            null
+        },
+    )
 }
 
 /** Edit or delete a checklist entry. */
