@@ -59,6 +59,7 @@ import dev.tasky.android.R
 import dev.tasky.android.data.db.ListEntryRow
 import dev.tasky.android.data.db.ListRow
 import dev.tasky.android.ui.components.EntryDialog
+import dev.tasky.android.ui.theme.TaskyColors
 import dev.tasky.api.ListKind
 import kotlinx.coroutines.delay
 
@@ -208,7 +209,7 @@ private fun ChecklistEntry(
     val by = entry.checkedBy?.let { members[it] ?: stringResource(R.string.someone) }
     ListItem(
         modifier = Modifier.combinedClickable(onClick = { onToggle(entry) }, onLongClick = { onLongPress(entry) }),
-        leadingContent = { Checkbox(checked = entry.checked, onCheckedChange = { onToggle(entry) }) },
+        leadingContent = { Checkbox(checked = entry.checked, onCheckedChange = { onToggle(entry) }, colors = TaskyColors.checkbox()) },
         headlineContent = {
             Text(
                 entry.text,

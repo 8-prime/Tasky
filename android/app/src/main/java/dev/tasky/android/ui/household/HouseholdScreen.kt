@@ -29,7 +29,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import dev.tasky.android.R
 import dev.tasky.android.ui.components.ConfirmDialog
 import dev.tasky.android.ui.components.EntryDialog
+import dev.tasky.android.ui.components.TaskyTopAppBar
 import dev.tasky.android.ui.components.TextInputDialog
 import dev.tasky.android.ui.errorMessage
 import dev.tasky.api.InviteResponse
@@ -66,7 +66,7 @@ fun HouseholdScreen(vm: HouseholdViewModel) {
     val context = LocalContext.current
     val session = s.session ?: return
 
-    Scaffold(topBar = { TopAppBar(title = { Text(session.householdName) }) }) { padding ->
+    Scaffold(topBar = { TaskyTopAppBar(title = { Text(session.householdName) }) }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
         ) {

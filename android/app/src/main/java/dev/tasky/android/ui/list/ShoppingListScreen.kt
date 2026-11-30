@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -35,13 +36,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,9 +76,11 @@ import dev.tasky.android.ui.components.ConfirmDialog
 import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.ItemNameField
 import dev.tasky.android.ui.components.Picker
+import dev.tasky.android.ui.components.TaskyTopAppBar
 import dev.tasky.android.ui.components.TextInputDialog
 import dev.tasky.android.ui.components.TextLine
 import dev.tasky.android.ui.components.UnitField
+import dev.tasky.android.ui.theme.TaskyColors
 
 private sealed interface ListDialog {
     data object NewList : ListDialog
@@ -100,10 +103,11 @@ fun ShoppingListScreen(vm: ShoppingListViewModel, onManageStores: () -> Unit = {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            TaskyTopAppBar(
                 title = {
                     Box {
-                        TextButton(onClick = { listMenu = true }) {
+                        // The title sits on the teal bar: take its content color, not the button's primary.
+                        TextButton(onClick = { listMenu = true }, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) {
                             Text(s.list?.name ?: stringResource(R.string.list_title), style = MaterialTheme.typography.titleLarge)
                             Icon(Icons.Filled.ArrowDropDown, stringResource(R.string.list_switch))
                         }
@@ -346,7 +350,7 @@ private fun LineRow(line: ListLine, members: Map<String, String>, onToggle: () -
     }.joinToString(" · ")
     ListItem(
         modifier = Modifier.combinedClickable(onClick = onToggle, onLongClick = onLongPress),
-        leadingContent = { Checkbox(checked = line.checked, onCheckedChange = { onToggle() }) },
+        leadingContent = { Checkbox(checked = line.checked, onCheckedChange = { onToggle() }, colors = TaskyColors.checkbox()) },
         headlineContent = {
             Text(
                 line.name,
