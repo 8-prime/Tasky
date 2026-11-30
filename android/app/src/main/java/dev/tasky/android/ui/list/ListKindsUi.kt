@@ -2,7 +2,6 @@ package dev.tasky.android.ui.list
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,7 +20,6 @@ import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ShoppingBasket
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import dev.tasky.android.R
 import dev.tasky.android.data.db.ListEntryRow
 import dev.tasky.android.data.db.ListRow
+import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.api.ListKind
 import kotlinx.coroutines.delay
 
@@ -84,50 +83,47 @@ fun NewListDialog(onDismiss: () -> Unit, onCreate: (String, ListKind) -> Unit) {
     var kind by rememberSaveable { mutableStateOf(ListKind.Checklist) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    AlertDialog(
+    EntryDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.list_new)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.field_name)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                )
-                Text(stringResource(R.string.list_kind_title), style = MaterialTheme.typography.titleSmall)
-                Column(Modifier.selectableGroup()) {
-                    kindOptions.forEach { option ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .selectable(selected = kind == option.kind, role = Role.RadioButton) { kind = option.kind }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = kind == option.kind, onClick = null)
-                            Icon(option.icon, null, Modifier.padding(horizontal = 12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(option.label), style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    stringResource(option.help),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = LocalContentColor.current.copy(alpha = 0.72f),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
+        title = stringResource(R.string.list_new),
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim(), kind) }) {
                 Text(stringResource(R.string.action_add))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(stringResource(R.string.field_name)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+        Text(stringResource(R.string.list_kind_title), style = MaterialTheme.typography.titleSmall)
+        Column(Modifier.selectableGroup()) {
+            kindOptions.forEach { option ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .selectable(selected = kind == option.kind, role = Role.RadioButton) { kind = option.kind }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = kind == option.kind, onClick = null)
+                    Icon(option.icon, null, Modifier.padding(horizontal = 12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(option.label), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(option.help),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalContentColor.current.copy(alpha = 0.72f),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -234,19 +230,9 @@ private fun ChecklistEntry(
 @Composable
 fun EntryActionsDialog(entry: ListEntryRow, onDismiss: () -> Unit, onSave: (String) -> Unit, onDelete: () -> Unit) {
     var text by rememberSaveable(entry.id) { mutableStateOf(entry.text) }
-    AlertDialog(
+    EntryDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.checklist_edit_entry)) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text(stringResource(R.string.field_entry)) },
-                isError = text.isBlank(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
+        title = stringResource(R.string.checklist_edit_entry),
         confirmButton = {
             TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim()) }) { Text(stringResource(R.string.action_save)) }
         },
@@ -256,7 +242,16 @@ fun EntryActionsDialog(entry: ListEntryRow, onDismiss: () -> Unit, onSave: (Stri
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
-    )
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            label = { Text(stringResource(R.string.field_entry)) },
+            isError = text.isBlank(),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 /** Delay between the last keystroke and saving a note. */

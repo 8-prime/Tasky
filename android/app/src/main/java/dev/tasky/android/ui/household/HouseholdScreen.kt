@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.tasky.android.R
 import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.TextInputDialog
 import dev.tasky.android.ui.errorMessage
 import dev.tasky.api.InviteResponse
@@ -190,32 +191,30 @@ private fun DeleteAccountDialog(
     onConfirm: (String) -> Unit,
 ) {
     var password by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    EntryDialog(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.account_delete_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(if (lastMember) R.string.account_delete_text_last else R.string.account_delete_text_shared))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.account_delete_password)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    isError = error != null,
-                    supportingText = error?.let { { Text(LocalResources.current.errorMessage(it)) } },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
+        title = stringResource(R.string.account_delete_title),
         confirmButton = {
             TextButton(onClick = { onConfirm(password) }, enabled = !busy && password.isNotEmpty()) {
                 Text(stringResource(R.string.account_delete_confirm), color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.action_cancel)) } },
-    )
+    ) {
+        Text(stringResource(if (lastMember) R.string.account_delete_text_last else R.string.account_delete_text_shared))
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text(stringResource(R.string.account_delete_password)) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            isError = error != null,
+            supportingText = error?.let { { Text(LocalResources.current.errorMessage(it)) } },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable

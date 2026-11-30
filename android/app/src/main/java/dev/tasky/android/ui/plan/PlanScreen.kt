@@ -63,6 +63,7 @@ import dev.tasky.android.domain.MealPlanning
 import dev.tasky.android.domain.Units
 import dev.tasky.android.ui.components.Picker
 import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.TextLine
 import dev.tasky.api.MealSlot
 import kotlinx.coroutines.launch
@@ -266,47 +267,9 @@ private fun EntryEditor(
     val valid = (mealId != null || freeText.isNotBlank()) && !servingsError
     val otherLabel = stringResource(R.string.plan_other_meal)
 
-    AlertDialog(
+    EntryDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (entry == null) R.string.plan_new_entry else R.string.plan_edit_entry)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Picker(
-                    R.string.plan_meal,
-                    s.meals.map<_, Pair<String?, String>> { it.id to it.name } + (null to otherLabel),
-                    mealId,
-                    { mealId = it },
-                )
-                if (mealId == null || freeText.isNotBlank()) {
-                    TextLine(freeText, { freeText = it.take(200) }, R.string.plan_free_text)
-                }
-                Picker(
-                    R.string.plan_for,
-                    listOf<Pair<String?, String>>(null to stringResource(R.string.plan_household)) + s.members.map { it.userId to it.displayName },
-                    owner,
-                    { owner = it },
-                )
-                Picker(
-                    R.string.plan_day,
-                    MealPlanning.weekDays(weekStart).map { it.toString() to it.format(dayFormat) },
-                    day,
-                    { day = it },
-                )
-                Picker(R.string.plan_slot, MealSlot.entries.map { it to slotLabel(it) }, slotValue, { slotValue = it })
-                OutlinedTextField(
-                    value = servings,
-                    onValueChange = { servings = it },
-                    label = { Text(stringResource(R.string.field_servings)) },
-                    placeholder = { Text(defaultServings.toString()) },
-                    supportingText = { Text(stringResource(R.string.plan_servings_help, defaultServings)) },
-                    isError = servingsError,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextLine(note, { note = it }, R.string.field_note)
-            }
-        },
+        title = stringResource(if (entry == null) R.string.plan_new_entry else R.string.plan_edit_entry),
         confirmButton = {
             TextButton(enabled = valid, onClick = {
                 onSave(
@@ -319,7 +282,42 @@ private fun EntryEditor(
             }) { Text(stringResource(R.string.action_save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
+    ) {
+        Picker(
+            R.string.plan_meal,
+            s.meals.map<_, Pair<String?, String>> { it.id to it.name } + (null to otherLabel),
+            mealId,
+            { mealId = it },
+        )
+        if (mealId == null || freeText.isNotBlank()) {
+            TextLine(freeText, { freeText = it.take(200) }, R.string.plan_free_text)
+        }
+        Picker(
+            R.string.plan_for,
+            listOf<Pair<String?, String>>(null to stringResource(R.string.plan_household)) + s.members.map { it.userId to it.displayName },
+            owner,
+            { owner = it },
+        )
+        Picker(
+            R.string.plan_day,
+            MealPlanning.weekDays(weekStart).map { it.toString() to it.format(dayFormat) },
+            day,
+            { day = it },
+        )
+        Picker(R.string.plan_slot, MealSlot.entries.map { it to slotLabel(it) }, slotValue, { slotValue = it })
+        OutlinedTextField(
+            value = servings,
+            onValueChange = { servings = it },
+            label = { Text(stringResource(R.string.field_servings)) },
+            placeholder = { Text(defaultServings.toString()) },
+            supportingText = { Text(stringResource(R.string.plan_servings_help, defaultServings)) },
+            isError = servingsError,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        TextLine(note, { note = it }, R.string.field_note)
+    }
 }
 
 @Composable
