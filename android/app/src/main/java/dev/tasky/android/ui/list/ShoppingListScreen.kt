@@ -170,6 +170,7 @@ fun ShoppingListScreen(vm: ShoppingListViewModel, onManageStores: () -> Unit = {
                 onAdd = vm::addEntry,
                 onToggle = vm::toggleEntry,
                 onLongPress = { dialog = ListDialog.Entry(it) },
+                onClearChecked = vm::clearChecked,
             )
         } else if (!s.loading && s.groups.isEmpty() && s.checked.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding).padding(32.dp), contentAlignment = Alignment.Center) {
@@ -292,7 +293,7 @@ private fun StoreBar(store: StoreRow?, stores: List<StoreRow>, onSelect: (String
 }
 
 @Composable
-private fun SectionHeader(text: String, modifier: Modifier = Modifier) {
+internal fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,

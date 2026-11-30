@@ -37,6 +37,7 @@ import dev.tasky.android.ui.meals.MealEditViewModel
 import dev.tasky.android.ui.plan.PlanScreen
 import dev.tasky.android.ui.plan.PlanViewModel
 import dev.tasky.android.ui.theme.TaskyTheme
+import dev.tasky.api.ListKind
 import dev.tasky.api.MealSlot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -146,6 +147,32 @@ class ScreensTest {
         waitFor("Added Eggs")
         waitForDb { q.itemByNormName("eggs") != null }
         assertTrue(edits >= 4)
+    }
+
+    @Test
+    fun checklistClearsCheckedEntries() {
+        val listId = runBlocking {
+            val id = repo.createList("Chores", ListKind.Checklist)
+            repo.addEntry(id, "Vacuum")
+            repo.addEntry(id, "Water plants")
+            id
+        }
+        val vm = ShoppingListViewModel(repo)
+        compose.setContent { TaskyTheme { ShoppingListScreen(vm) } }
+        waitFor("Water plants")
+        compose.onAllNodes(hasText("Clear checked") and hasClickAction()).assertCountEquals(0)
+
+        // Checking an entry moves it under the "Checked" header.
+        compose.onNodeWithText("Vacuum").performClick()
+        waitFor("Checked (1)")
+        assertTrue(top("Checked (1)") < top("Vacuum"))
+
+        // Clear checked from the section header deletes the checked entry only.
+        compose.onNode(hasText("Clear checked") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Vacuum")).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Water plants").assertExists()
+        compose.onAllNodes(hasText("Checked", substring = true)).assertCountEquals(0)
+        waitForDb { db.queries().listEntriesNow(listId).map { it.text } == listOf("Water plants") }
     }
 
     @Test
