@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -19,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -54,6 +54,7 @@ import dev.tasky.android.data.db.MealIngredientRow
 import dev.tasky.android.domain.Units
 import dev.tasky.android.ui.components.AmountField
 import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.ItemNameField
 import dev.tasky.android.ui.components.TextLine
 import dev.tasky.android.ui.components.UnitField
@@ -146,7 +147,10 @@ fun MealEditScreen(vm: MealEditViewModel, onClose: () -> Unit) {
         },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            // consumeWindowInsets: the Scaffold padding already holds the navigation bar, which the
+            // keyboard's inset includes too; without it the gap above the keyboard is too big.
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TextLine(name, { name = it }, R.string.field_name, isError = name.isBlank() && loadedFor != null)
@@ -229,23 +233,9 @@ private fun IngredientEditor(
     var unit by rememberSaveable { mutableStateOf(row?.unit.orEmpty()) }
     var note by rememberSaveable { mutableStateOf(row?.note.orEmpty()) }
     val amountError = amount.isNotBlank() && Units.parseAmount(amount) == null
-    AlertDialog(
+    EntryDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (row == null) R.string.meals_add_ingredient else R.string.meals_edit_ingredient)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ItemNameField(name, { name = it }, items, onPick = { item ->
-                    name = item.name
-                    if (unit.isBlank()) unit = item.defaultUnit.orEmpty()
-                })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AmountField(amount, { amount = it }, Modifier.weight(1f), isError = amountError)
-                    UnitField(unit, { unit = it }, Modifier.weight(1f))
-                }
-                TextLine(note, { note = it }, R.string.field_note)
-                Text(stringResource(R.string.meals_amount_help), style = MaterialTheme.typography.bodySmall)
-            }
-        },
+        title = stringResource(if (row == null) R.string.meals_add_ingredient else R.string.meals_edit_ingredient),
         confirmButton = {
             TextButton(
                 enabled = name.isNotBlank() && !amountError,
@@ -258,5 +248,16 @@ private fun IngredientEditor(
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
-    )
+    ) {
+        ItemNameField(name, { name = it }, items, onPick = { item ->
+            name = item.name
+            if (unit.isBlank()) unit = item.defaultUnit.orEmpty()
+        })
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AmountField(amount, { amount = it }, Modifier.weight(1f), isError = amountError)
+            UnitField(unit, { unit = it }, Modifier.weight(1f))
+        }
+        TextLine(note, { note = it }, R.string.field_note)
+        Text(stringResource(R.string.meals_amount_help), style = MaterialTheme.typography.bodySmall)
+    }
 }

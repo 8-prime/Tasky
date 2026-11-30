@@ -64,6 +64,7 @@ import dev.tasky.android.domain.Expenses
 import dev.tasky.android.domain.Money
 import dev.tasky.android.domain.Transfer
 import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.Picker
 import dev.tasky.android.ui.components.SuggestionField
 import dev.tasky.android.ui.components.TextLine
@@ -330,39 +331,9 @@ private fun ExpenseEditor(
     val unknown = stringResource(R.string.someone)
     fun label(id: String) = s.name(id) ?: unknown
 
-    AlertDialog(
+    EntryDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (row == null) R.string.expense_new else R.string.expense_edit)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextLine(description, { description = it.take(200) }, R.string.expense_description)
-                MoneyFields(amount, { amount = it }, currency, { currency = it })
-                DateButton(date) { date = it }
-                if (people.size > 1 || paidBy == null) {
-                    Picker(R.string.expense_paid_by, people.map<String, Pair<String?, String>> { it to label(it) }, paidBy, { paidBy = it })
-                }
-                if (people.size > 1) {
-                    Text(stringResource(R.string.expense_split), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = split.toSet() == s.memberIds.toSet(),
-                            onClick = { split = s.memberIds },
-                            label = { Text(stringResource(R.string.expense_split_everyone)) },
-                        )
-                        people.forEach { id ->
-                            FilterChip(
-                                selected = id in split,
-                                onClick = { split = if (id in split) split - id else split + id },
-                                label = { Text(label(id)) },
-                            )
-                        }
-                    }
-                    SplitHint(parseAmount(amount, currency), currency, split)
-                }
-                SuggestionField(category, { category = it.take(64) }, R.string.field_category, s.categories)
-                TextLine(note, { note = it.take(1000) }, R.string.field_note)
-            }
-        },
+        title = stringResource(if (row == null) R.string.expense_new else R.string.expense_edit),
         confirmButton = {
             val code = currency.trim().uppercase()
             val parsed = parseAmount(amount, currency)
@@ -385,7 +356,34 @@ private fun ExpenseEditor(
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
-    )
+    ) {
+        TextLine(description, { description = it.take(200) }, R.string.expense_description)
+        MoneyFields(amount, { amount = it }, currency, { currency = it })
+        DateButton(date) { date = it }
+        if (people.size > 1 || paidBy == null) {
+            Picker(R.string.expense_paid_by, people.map<String, Pair<String?, String>> { it to label(it) }, paidBy, { paidBy = it })
+        }
+        if (people.size > 1) {
+            Text(stringResource(R.string.expense_split), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = split.toSet() == s.memberIds.toSet(),
+                    onClick = { split = s.memberIds },
+                    label = { Text(stringResource(R.string.expense_split_everyone)) },
+                )
+                people.forEach { id ->
+                    FilterChip(
+                        selected = id in split,
+                        onClick = { split = if (id in split) split - id else split + id },
+                        label = { Text(label(id)) },
+                    )
+                }
+            }
+            SplitHint(parseAmount(amount, currency), currency, split)
+        }
+        SuggestionField(category, { category = it.take(64) }, R.string.field_category, s.categories)
+        TextLine(note, { note = it.take(1000) }, R.string.field_note)
+    }
     if (confirmDelete && row != null) {
         ConfirmDialog(
             title = stringResource(R.string.expense_delete_title, row.description),
@@ -440,18 +438,9 @@ private fun PaymentEditor(
     val unknown = stringResource(R.string.someone)
     val people = (s.memberIds + listOfNotNull(from, to)).distinct().map<String, Pair<String?, String>> { it to (s.name(it) ?: unknown) }
 
-    AlertDialog(
+    EntryDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (row == null) R.string.settlement_new else R.string.settlement_edit)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.settlement_help), style = MaterialTheme.typography.bodySmall)
-                Picker(R.string.settlement_from, people, from, { from = it })
-                Picker(R.string.settlement_to, people.filter { it.first != from }, to, { to = it })
-                MoneyFields(amount, { amount = it }, currency, { currency = it })
-                DateButton(date) { date = it }
-            }
-        },
+        title = stringResource(if (row == null) R.string.settlement_new else R.string.settlement_edit),
         confirmButton = {
             val code = currency.trim().uppercase()
             val parsed = parseAmount(amount, currency)
@@ -468,7 +457,13 @@ private fun PaymentEditor(
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
-    )
+    ) {
+        Text(stringResource(R.string.settlement_help), style = MaterialTheme.typography.bodySmall)
+        Picker(R.string.settlement_from, people, from, { from = it })
+        Picker(R.string.settlement_to, people.filter { it.first != from }, to, { to = it })
+        MoneyFields(amount, { amount = it }, currency, { currency = it })
+        DateButton(date) { date = it }
+    }
     if (confirmDelete && row != null) {
         ConfirmDialog(
             title = stringResource(R.string.settlement_delete_title),

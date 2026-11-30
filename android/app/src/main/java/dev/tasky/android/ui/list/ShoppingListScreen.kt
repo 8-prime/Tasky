@@ -3,14 +3,14 @@ package dev.tasky.android.ui.list
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -64,8 +64,10 @@ import dev.tasky.android.domain.CategoryIndex
 import dev.tasky.android.domain.ListLine
 import dev.tasky.android.domain.Units
 import dev.tasky.android.sync.normalizeName
+import dev.tasky.android.ui.components.AdjustResizeForIme
 import dev.tasky.android.ui.components.AmountField
 import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.ItemNameField
 import dev.tasky.android.ui.components.Picker
 import dev.tasky.android.ui.components.TextInputDialog
@@ -354,8 +356,13 @@ private fun AddItemForm(
     val existing = items.firstOrNull { it.normName == normalizeName(name) }
     val amountError = amount.isNotBlank() && Units.parseAmount(amount) == null
 
+    // The sheet already pads for the keyboard and the navigation bar (ModalBottomSheet's own
+    // imePadding and contentWindowInsets); padding here again would double the gap. The window
+    // is switched to adjustResize so the unit menu opens above the keyboard, and the form
+    // scrolls if the space left above the keyboard is too small.
+    AdjustResizeForIme()
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().imePadding().padding(bottom = 16.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(stringResource(R.string.list_add_item), style = MaterialTheme.typography.titleLarge)
@@ -454,27 +461,24 @@ private fun EditItemDialog(item: ItemRow, categories: CategoryIndex, onDismiss: 
     var name by rememberSaveable { mutableStateOf(item.name) }
     var categoryId by rememberSaveable { mutableStateOf(item.categoryId?.takeIf { categories[it] != null }) }
     var unit by rememberSaveable { mutableStateOf(item.defaultUnit.orEmpty()) }
-    androidx.compose.material3.AlertDialog(
+    EntryDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.list_edit_item)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextLine(name, { name = it }, R.string.field_name, isError = name.isBlank())
-                Picker(
-                    label = R.string.field_category,
-                    options = listOf<Pair<String?, String>>(null to automaticLabel(categories.automatic(name))) +
-                        categories.all.map { it.id to it.name },
-                    selected = categoryId,
-                    onSelect = { categoryId = it },
-                )
-                UnitField(unit, { unit = it })
-            }
-        },
+        title = stringResource(R.string.list_edit_item),
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, categoryId, unit.ifBlank { null }) }) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
+    ) {
+        TextLine(name, { name = it }, R.string.field_name, isError = name.isBlank())
+        Picker(
+            label = R.string.field_category,
+            options = listOf<Pair<String?, String>>(null to automaticLabel(categories.automatic(name))) +
+                categories.all.map { it.id to it.name },
+            selected = categoryId,
+            onSelect = { categoryId = it },
+        )
+        UnitField(unit, { unit = it })
+    }
 }

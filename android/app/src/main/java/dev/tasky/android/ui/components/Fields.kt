@@ -2,6 +2,7 @@ package dev.tasky.android.ui.components
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -51,7 +52,8 @@ fun ItemNameField(
             .sortedBy { if (it.normName.startsWith(query)) 0 else 1 }
             .take(6)
     }
-    ExposedDropdownMenuBox(expanded = expanded && suggestions.isNotEmpty(), onExpandedChange = { expanded = it }, modifier = modifier) {
+    val open = expanded && suggestions.isNotEmpty()
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { expanded = it }, modifier = modifier.bringIntoViewRequester(rememberRevealOnExpand(open))) {
         OutlinedTextField(
             value = value,
             onValueChange = {
@@ -67,7 +69,7 @@ fun ItemNameField(
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
                 .let { m -> focusRequester?.let { m.focusRequester(it) } ?: m },
         )
-        ExposedDropdownMenu(expanded = expanded && suggestions.isNotEmpty(), onDismissRequest = { expanded = false }) {
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { expanded = false }) {
             suggestions.forEach { item ->
                 DropdownMenuItem(
                     text = { Text(item.name) },
@@ -87,7 +89,7 @@ fun ItemNameField(
 @Composable
 fun <T> Picker(label: Int, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier.bringIntoViewRequester(rememberRevealOnExpand(expanded))) {
         OutlinedTextField(
             value = options.firstOrNull { it.first == selected }?.second.orEmpty(),
             onValueChange = {},
@@ -114,7 +116,8 @@ fun SuggestionField(value: String, onValueChange: (String) -> Unit, label: Int, 
     val matches = remember(query, suggestions) {
         suggestions.filter { normalizeName(it).let { s -> s.contains(query) && s != query } }.take(6)
     }
-    ExposedDropdownMenuBox(expanded = expanded && matches.isNotEmpty(), onExpandedChange = { expanded = it }, modifier = modifier) {
+    val open = expanded && matches.isNotEmpty()
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { expanded = it }, modifier = modifier.bringIntoViewRequester(rememberRevealOnExpand(open))) {
         OutlinedTextField(
             value = value,
             onValueChange = {
@@ -126,7 +129,7 @@ fun SuggestionField(value: String, onValueChange: (String) -> Unit, label: Int, 
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
         )
-        ExposedDropdownMenu(expanded = expanded && matches.isNotEmpty(), onDismissRequest = { expanded = false }) {
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { expanded = false }) {
             matches.forEach { s ->
                 DropdownMenuItem(
                     text = { Text(s) },
@@ -146,7 +149,7 @@ fun SuggestionField(value: String, onValueChange: (String) -> Unit, label: Int, 
 @Composable
 fun UnitField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier.bringIntoViewRequester(rememberRevealOnExpand(expanded))) {
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
@@ -220,24 +223,23 @@ fun TextInputDialog(
     var text by rememberSaveable { mutableStateOf(initial) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    AlertDialog(
+    EntryDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text(stringResource(label)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.focusRequester(focus),
-            )
-        },
+        title = title,
         confirmButton = {
             TextButton(enabled = text.isNotBlank(), onClick = { onConfirm(text.trim()) }) { Text(stringResource(confirm)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            label = { Text(stringResource(label)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.focusRequester(focus),
+        )
+    }
 }
 
 @Composable
