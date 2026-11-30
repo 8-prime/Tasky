@@ -2,6 +2,8 @@
 //!
 //! Every type here is annotated with `#[typeshare]`, so Kotlin models for the
 //! Android app are generated straight from this file (see `/api/README.md`).
+//! With the `openapi` feature, every type also derives `utoipa::ToSchema` for the server's
+//! OpenAPI spec.
 //!
 //! Conventions:
 //! - All JSON keys are `snake_case`.
@@ -32,7 +34,9 @@ pub const API_VERSION: i32 = 2;
 pub const MIN_CLIENT_API_VERSION: i32 = 2;
 
 /// Request header carrying the API version the app speaks. Requests without it count as
-/// version 1 (apps from before the header existed). `GET /server-info` works without it.
+/// version 1 (apps from before the header existed), except requests with an API token, for which
+/// a missing header means the current version. `GET /server-info` and `GET /openapi.json` work
+/// without it.
 pub const API_VERSION_HEADER: &str = "x-tasky-api-version";
 
 /// Response header with the server's `API_VERSION`, on every `/api/v1` response.
@@ -80,6 +84,7 @@ pub const BUILTIN_CATEGORIES: &[(&str, &str)] = &[
 
 /// Body of every non-2xx response.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ErrorBody {
     pub error: ErrorCode,
@@ -87,6 +92,7 @@ pub struct ErrorBody {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
@@ -102,12 +108,15 @@ pub enum ErrorCode {
     /// The app is older than `MIN_CLIENT_API_VERSION` (HTTP 426): it must be updated.
     ClientOutdated,
     Internal,
+    /// A read-only API token tried to change something (HTTP 403).
+    ReadOnlyToken,
 }
 
 // ───────────────────────────── Server ─────────────────────────────
 
 /// `GET /api/v1/server-info` (no auth). Lets the app check a server URL before signing in.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ServerInfo {
     pub name: String,
@@ -118,6 +127,7 @@ pub struct ServerInfo {
     /// `MIN_CLIENT_API_VERSION`: apps speaking an older protocol must update.
     /// Missing on servers from before API version 2.
     pub min_client_api_version: Option<i32>,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub server_time_ms: Millis,
 }
 
@@ -125,6 +135,7 @@ pub struct ServerInfo {
 
 /// `POST /api/v1/auth/create-household`
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CreateHouseholdRequest {
     /// The setup token printed in the server log.
@@ -138,6 +149,7 @@ pub struct CreateHouseholdRequest {
 
 /// `POST /api/v1/auth/join`
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct JoinHouseholdRequest {
     /// Invite code, e.g. `K7QM-2XRD` (case-insensitive; dashes/spaces ignored).
@@ -150,6 +162,7 @@ pub struct JoinHouseholdRequest {
 
 /// `POST /api/v1/auth/login`
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LoginRequest {
     pub username: String,
@@ -159,6 +172,7 @@ pub struct LoginRequest {
 
 /// Returned by create-household, join and login.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AuthResponse {
     /// Bearer token: send it as `Authorization: Bearer <token>`.
@@ -168,6 +182,7 @@ pub struct AuthResponse {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct User {
     pub id: Uuid,
@@ -177,6 +192,7 @@ pub struct User {
 
 /// `GET /api/v1/me`
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MeResponse {
     pub user: User,
@@ -185,6 +201,7 @@ pub struct MeResponse {
 
 /// `PATCH /api/v1/me`
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UpdateMeRequest {
     pub display_name: String,
@@ -192,6 +209,7 @@ pub struct UpdateMeRequest {
 
 /// `POST /api/v1/me/password`
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ChangePasswordRequest {
     pub current_password: String,
@@ -201,6 +219,7 @@ pub struct ChangePasswordRequest {
 /// `POST /api/v1/me/delete`: deletes the account for good. See docs/API.md for what happens
 /// to the household data.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DeleteAccountRequest {
     /// Current password, as a confirmation.
@@ -209,19 +228,80 @@ pub struct DeleteAccountRequest {
 
 /// An item from `GET /api/v1/sessions`.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Session {
     pub id: Uuid,
     pub device_name: String,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub created_at_ms: Millis,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub last_seen_at_ms: Millis,
     /// True for the session that made this request.
     pub current: bool,
+    /// `device` for an app sign-in, `api` for an API token (named by `device_name`).
+    /// Missing on servers from before API tokens, which means `device`.
+    pub kind: Option<SessionKind>,
+    /// True for a read-only API token. Missing on servers from before API tokens.
+    pub read_only: Option<bool>,
+}
+
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionKind {
+    /// Signed in with username and password (the app).
+    Device,
+    /// An API token for scripts and LLM tools (`POST /api/v1/tokens`).
+    Api,
+}
+
+// ───────────────────────────── API tokens ─────────────────────────────
+
+/// `POST /api/v1/tokens`: creates an API token for scripts and LLM tools. Needs a signed-in
+/// device session; API tokens can't create tokens.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({"name": "Recipe importer", "read_only": false})))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CreateApiTokenRequest {
+    /// What the token is for, e.g. "Claude recipe import". 1–100 characters.
+    pub name: String,
+    /// A read-only token can read everything but change nothing. Defaults to false.
+    #[serde(default)]
+    pub read_only: bool,
+}
+
+/// An API token (without its secret). Item of `GET /api/v1/tokens`.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ApiToken {
+    pub id: Uuid,
+    pub name: String,
+    pub read_only: bool,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    pub created_at_ms: Millis,
+    /// Last use, to the hour.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    pub last_seen_at_ms: Millis,
+}
+
+/// Returned once by `POST /api/v1/tokens`. The server only keeps a hash of `token`.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CreateApiTokenResponse {
+    /// Bearer token: send it as `Authorization: Bearer <token>`. Starts with `tsk_a_`.
+    pub token: String,
+    pub api_token: ApiToken,
 }
 
 // ───────────────────────────── Household ─────────────────────────────
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Household {
     pub id: Uuid,
@@ -229,6 +309,7 @@ pub struct Household {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -237,17 +318,20 @@ pub enum Role {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Member {
     pub user_id: Uuid,
     pub username: String,
     pub display_name: String,
     pub role: Role,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub joined_at_ms: Millis,
 }
 
 /// `GET /api/v1/households/{household_id}`
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HouseholdDetails {
     pub household: Household,
@@ -256,6 +340,7 @@ pub struct HouseholdDetails {
 
 /// `PATCH /api/v1/households/{household_id}`
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UpdateHouseholdRequest {
     pub name: String,
@@ -263,16 +348,19 @@ pub struct UpdateHouseholdRequest {
 
 /// `POST /api/v1/households/{household_id}/invites`
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct InviteResponse {
     /// Single-use code, formatted `XXXX-XXXX`.
     pub code: String,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub expires_at_ms: Millis,
 }
 
 // ───────────────────────────── Synced entities ─────────────────────────────
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum EntityKind {
@@ -324,6 +412,7 @@ impl EntityKind {
 /// A grocery item in the household catalog ("Tomatoes", "Milk").
 /// The server keeps at most one live item per name, compared case- and whitespace-insensitively.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ItemData {
     pub name: String,
@@ -340,6 +429,7 @@ pub struct ItemData {
 /// A section of a shop, e.g. "Dairy & eggs". Every household starts with the built-in ones
 /// (`BUILTIN_CATEGORIES`); members can rename them, delete them and add their own.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CategoryData {
     pub name: String,
@@ -351,6 +441,7 @@ pub struct CategoryData {
 /// A shop the household goes to, with the order its categories are laid out in, so the list
 /// can be sorted along the way through the store.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StoreData {
     pub name: String,
@@ -361,6 +452,7 @@ pub struct StoreData {
 
 /// What a list holds. The kind is chosen when the list is created and can't be changed later.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ListKind {
@@ -374,6 +466,7 @@ pub enum ListKind {
 
 /// A shared list, e.g. "Groceries". Each new household gets one grocery list automatically.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ListData {
     pub name: String,
@@ -385,6 +478,7 @@ pub struct ListData {
 
 /// One line of a `checklist` list.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ListEntryData {
     pub list_id: Uuid,
@@ -397,6 +491,7 @@ pub struct ListEntryData {
 /// One reason an item is on a list. A list line `(list_id, item_id)` is the sum of its
 /// contributions that are not purchased and not archived.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ContributionData {
     pub list_id: Uuid,
@@ -415,6 +510,7 @@ pub struct ContributionData {
 
 /// A known meal in the household catalog.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MealData {
     pub name: String,
@@ -426,6 +522,7 @@ pub struct MealData {
 
 /// One ingredient of a meal.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MealIngredientData {
     pub meal_id: Uuid,
@@ -436,6 +533,7 @@ pub struct MealIngredientData {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum MealSlot {
@@ -446,6 +544,7 @@ pub enum MealSlot {
 
 /// A meal planned for a given day and slot.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PlanEntryData {
     /// Calendar date `YYYY-MM-DD`. Weeks start on Monday.
@@ -464,6 +563,7 @@ pub struct PlanEntryData {
 
 /// What an expense record is. Set on create; can't be changed later.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ExpenseKind {
@@ -479,11 +579,13 @@ pub enum ExpenseKind {
 /// member of `split_among` is debited an equal share (see docs/API.md for the exact rounding).
 /// A settlement uses the same rule, which is why it moves debt back.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExpenseData {
     /// What it was for, e.g. "Rent" or "Weekly shop".
     pub description: String,
     /// Total paid, in minor units of `currency` (cents for EUR). Greater than zero.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub amount_minor: MinorUnits,
     /// ISO 4217 code, uppercase, e.g. "EUR". Balances are kept per currency.
     pub currency: String,
@@ -504,6 +606,7 @@ pub struct ExpenseData {
 /// Full data of a synced entity, tagged by kind:
 /// `{"type": "item", "value": {"name": "Milk", ...}}`.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum EntityData {
@@ -540,6 +643,7 @@ impl EntityData {
 // Each variant's `type` matches the field name in the corresponding `*Data` struct.
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum ItemField {
@@ -552,6 +656,7 @@ pub enum ItemField {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum CategoryField {
@@ -559,6 +664,7 @@ pub enum CategoryField {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum StoreField {
@@ -567,6 +673,7 @@ pub enum StoreField {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum ListField {
@@ -575,6 +682,7 @@ pub enum ListField {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum ListEntryField {
@@ -585,6 +693,7 @@ pub enum ListEntryField {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum ContributionField {
@@ -598,6 +707,7 @@ pub enum ContributionField {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum MealField {
@@ -608,6 +718,7 @@ pub enum MealField {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum MealIngredientField {
@@ -618,6 +729,7 @@ pub enum MealIngredientField {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum PlanEntryField {
@@ -631,10 +743,12 @@ pub enum PlanEntryField {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum ExpenseField {
     Description(String),
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     AmountMinor(MinorUnits),
     Currency(String),
     Date(String),
@@ -648,6 +762,7 @@ pub enum ExpenseField {
 
 /// What an op does to its entity.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum OpAction {
@@ -671,6 +786,7 @@ pub enum OpAction {
 /// A single change made by a client. Applying an op twice has no extra effect,
 /// so clients can retry a batch freely.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Op {
     pub entity_id: Uuid,
@@ -682,9 +798,11 @@ pub struct Op {
 
 /// `POST /api/v1/households/{household_id}/sync`: sends local ops and pulls remote changes in one round trip.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SyncRequest {
     /// Last `cursor` this client received (0 for a full sync).
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub since: Seq,
     /// Ops to apply, in the order they were made locally. May be empty.
     #[serde(default)]
@@ -694,6 +812,7 @@ pub struct SyncRequest {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SyncResponse {
     /// Entities changed after `since`, oldest first. Includes the client's own applied ops.
@@ -705,6 +824,7 @@ pub struct SyncResponse {
     /// stale, so drop it from the outbox.
     pub rejected: Vec<RejectedOp>,
     /// Use as `since` in the next request.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub cursor: Seq,
     /// True if more changes are waiting: sync again right away.
     pub has_more: bool,
@@ -712,31 +832,38 @@ pub struct SyncResponse {
     /// The response is then a full sync from 0: the client must drop all synced local data
     /// (keeping its pending outbox) before applying `changes`.
     pub full_resync: bool,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub server_time_ms: Millis,
 }
 
 /// Current state of a synced entity.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entity {
     pub id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub seq: Seq,
     /// Tombstone. Never returned on a full sync (`since = 0`).
     pub deleted: bool,
     pub data: EntityData,
     pub updated_by: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub updated_at_ms: Millis,
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ItemAlias {
     pub alias_id: Uuid,
     pub target_id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub seq: Seq,
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RejectedOp {
     /// Position of the op in `SyncRequest.ops`.
@@ -747,6 +874,7 @@ pub struct RejectedOp {
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RejectCode {
@@ -769,14 +897,17 @@ pub enum RejectCode {
 /// Message pushed over `GET /api/v1/households/{household_id}/live` (WebSocket).
 /// Events are only signals: on `changed`, call sync if `cursor` is newer than yours.
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LiveEvent {
     pub kind: LiveEventKind,
     /// The household's latest change sequence number.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub cursor: Seq,
 }
 
 #[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LiveEventKind {

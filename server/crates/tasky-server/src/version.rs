@@ -14,20 +14,41 @@ use tasky_api::{
     MIN_CLIENT_API_VERSION_HEADER, SERVER_API_VERSION_HEADER,
 };
 
-use crate::error::AppError;
+use crate::{
+    auth::{API_TOKEN_PREFIX, bearer_token},
+    error::AppError,
+};
 
-/// API version an app speaks, from its request header. Apps from before the header are version 1.
+/// API version a client speaks, from its request header.
+///
+/// A missing header normally means version 1: the app sent it from version 2 on, so an app
+/// without it is too old. Scripts and LLM tools don't speak the sync protocol and never send
+/// it, so for them a missing header means the current version. They are recognized by
+/// [`header_optional`]. An explicit header is always checked.
 pub fn client_api_version(req: &Request) -> Option<i32> {
     match req.headers().get(API_VERSION_HEADER) {
+        None if header_optional(req) => Some(API_VERSION),
         None => Some(1),
         Some(v) => v.to_str().ok()?.trim().parse().ok(),
     }
 }
 
-/// Middleware for `/api/v1`. `GET /server-info` always answers, so apps can find out why they
-/// were refused.
+/// Requests that may leave out the version header: those with an API token (`tsk_a_…`; apps
+/// only ever hold `tsk_s_…` session tokens, so app behaviour doesn't change).
+fn header_optional(req: &Request) -> bool {
+    bearer_token(req.headers()).is_some_and(|t| t.starts_with(API_TOKEN_PREFIX))
+}
+
+/// Routes that answer whatever version the client speaks: `GET /server-info`, so apps can
+/// find out why they were refused, and the OpenAPI spec.
+fn exempt(req: &Request) -> bool {
+    let path = req.uri().path();
+    path.ends_with("/server-info") || path.ends_with("/openapi.json")
+}
+
+/// Middleware for `/api/v1`.
 pub async fn check(req: Request, next: Next) -> Response {
-    let exempt = req.uri().path().ends_with("/server-info");
+    let exempt = exempt(&req);
     let mut response = match client_api_version(&req) {
         _ if exempt => next.run(req).await,
         None => AppError::new(

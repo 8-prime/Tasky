@@ -7,6 +7,17 @@ package dev.tasky.api
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
+/// An API token (without its secret). Item of `GET /api/v1/tokens`.
+@Serializable
+data class ApiToken (
+	val id: String,
+	val name: String,
+	val read_only: Boolean,
+	val created_at_ms: Long,
+	/// Last use, to the hour.
+	val last_seen_at_ms: Long
+)
+
 @Serializable
 data class User (
 	val id: String,
@@ -62,6 +73,24 @@ data class ContributionData (
 	val purchased_by: String? = null,
 	/// True once removed by "clear checked". Hidden from the list.
 	val archived: Boolean
+)
+
+/// `POST /api/v1/tokens`: creates an API token for scripts and LLM tools. Needs a signed-in
+/// device session; API tokens can't create tokens.
+@Serializable
+data class CreateApiTokenRequest (
+	/// What the token is for, e.g. "Claude recipe import". 1–100 characters.
+	val name: String,
+	/// A read-only token can read everything but change nothing. Defaults to false.
+	val read_only: Boolean? = null
+)
+
+/// Returned once by `POST /api/v1/tokens`. The server only keeps a hash of `token`.
+@Serializable
+data class CreateApiTokenResponse (
+	/// Bearer token: send it as `Authorization: Bearer <token>`. Starts with `tsk_a_`.
+	val token: String,
+	val api_token: ApiToken
 )
 
 /// `POST /api/v1/auth/create-household`
@@ -157,6 +186,9 @@ enum class ErrorCode(val string: String) {
 	ClientOutdated("client_outdated"),
 	@SerialName("internal")
 	Internal("internal"),
+	/// A read-only API token tried to change something (HTTP 403).
+	@SerialName("read_only_token")
+	ReadOnlyToken("read_only_token"),
 }
 
 /// Body of every non-2xx response.
@@ -487,6 +519,16 @@ data class ServerInfo (
 	val server_time_ms: Long
 )
 
+@Serializable
+enum class SessionKind(val string: String) {
+	/// Signed in with username and password (the app).
+	@SerialName("device")
+	Device("device"),
+	/// An API token for scripts and LLM tools (`POST /api/v1/tokens`).
+	@SerialName("api")
+	Api("api"),
+}
+
 /// An item from `GET /api/v1/sessions`.
 @Serializable
 data class Session (
@@ -495,7 +537,12 @@ data class Session (
 	val created_at_ms: Long,
 	val last_seen_at_ms: Long,
 	/// True for the session that made this request.
-	val current: Boolean
+	val current: Boolean,
+	/// `device` for an app sign-in, `api` for an API token (named by `device_name`).
+	/// Missing on servers from before API tokens, which means `device`.
+	val kind: SessionKind? = null,
+	/// True for a read-only API token. Missing on servers from before API tokens.
+	val read_only: Boolean? = null
 )
 
 /// A shop the household goes to, with the order its categories are laid out in, so the list

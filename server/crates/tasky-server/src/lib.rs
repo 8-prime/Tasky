@@ -10,6 +10,7 @@ pub mod error;
 pub mod hlc;
 pub mod invite;
 pub mod live;
+pub mod openapi;
 pub mod routes;
 pub mod setup_token;
 pub mod sync;

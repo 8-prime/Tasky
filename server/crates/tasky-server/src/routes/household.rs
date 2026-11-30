@@ -27,6 +27,10 @@ pub async fn notify_household_changed(state: &AppState, household_id: Uuid) -> A
 }
 
 /// `GET /api/v1/households/{household_id}`
+#[utoipa::path(
+    get, path = "/api/v1/households/{household_id}", summary = "Household name and members", tag = "household", security(("bearer" = [])), params(("household_id" = Uuid, Path, description = "Household ID")),
+    responses((status = 200, body = HouseholdDetails), (status = 401, description = "Missing, unknown or revoked token", body = tasky_api::ErrorBody), (status = 404, description = "Household not found or not a member", body = tasky_api::ErrorBody))
+)]
 pub async fn get(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -71,12 +75,18 @@ pub async fn get(
 }
 
 /// `PATCH /api/v1/households/{household_id}`
+#[utoipa::path(
+    patch, path = "/api/v1/households/{household_id}", summary = "Rename the household", tag = "household", security(("bearer" = [])), params(("household_id" = Uuid, Path, description = "Household ID")),
+    request_body = UpdateHouseholdRequest,
+    responses((status = 200, body = HouseholdDetails), (status = 400, description = "Invalid input (`validation`, `bad_request`)", body = tasky_api::ErrorBody), (status = 401, description = "Missing, unknown or revoked token", body = tasky_api::ErrorBody), (status = 403, description = "`read_only_token`: the API token is read-only", body = tasky_api::ErrorBody), (status = 404, description = "Household not found or not a member", body = tasky_api::ErrorBody))
+)]
 pub async fn update(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(household_id): Path<Uuid>,
     Json(req): Json<UpdateHouseholdRequest>,
 ) -> AppResult<Json<HouseholdDetails>> {
+    auth.require_write()?;
     auth.require_member(&state, household_id).await?;
     let name = validate_name(&req.name, "household name", 100)?;
     sqlx::query("UPDATE households SET name = ? WHERE id = ?")
@@ -89,11 +99,16 @@ pub async fn update(
 }
 
 /// `POST /api/v1/households/{household_id}/invites`: any member can invite.
+#[utoipa::path(
+    post, path = "/api/v1/households/{household_id}/invites", summary = "Create an invite code", tag = "household", security(("bearer" = [])), params(("household_id" = Uuid, Path, description = "Household ID")),
+    responses((status = 200, body = InviteResponse), (status = 401, description = "Missing, unknown or revoked token", body = tasky_api::ErrorBody), (status = 403, description = "`forbidden`: not allowed with an API token", body = tasky_api::ErrorBody), (status = 404, description = "Household not found or not a member", body = tasky_api::ErrorBody))
+)]
 pub async fn create_invite(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(household_id): Path<Uuid>,
 ) -> AppResult<Json<InviteResponse>> {
+    auth.require_device("create invites")?;
     auth.require_member(&state, household_id).await?;
     let code = generate_invite_code();
     let now = now_ms();

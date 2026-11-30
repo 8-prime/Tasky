@@ -1,0 +1,3521 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Tasky API",
+    "description": "Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.\n\n**Auth:** `Authorization: Bearer <token>`. Tokens are app sessions (`tsk_s_…`, from login) or API tokens (`tsk_a_…`, created with `POST /api/v1/tokens` from a signed-in session). An API token acts as its user in every household they belong to. It can't manage tokens, sessions, the password, the profile, invites or the account (`403 forbidden`); a read-only token can't change anything (`403 read_only_token`).\n\n**Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token don't need it (a missing header counts as the current version). Every response carries `X-Tasky-Server-Api-Version` and `X-Tasky-Min-Client-Api-Version`.\n\n**Errors:** every non-2xx response has the body `{\"error\": ErrorCode, \"message\": \"…\"}`.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "2"
+  },
+  "paths": {
+    "/api/v1/auth/create-household": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create a household and its first account",
+        "operationId": "create_household",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateHouseholdRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input (`validation`, `bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`invalid_setup_token`, or `forbidden` when sent with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`username_taken`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/join": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Join a household with an invite code",
+        "operationId": "join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinHouseholdRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input (`validation`, `bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`invalid_invite`, or `forbidden` when sent with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`username_taken`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign in",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_credentials`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign out",
+        "description": "Ends the current session. With an API token, revokes that token.",
+        "operationId": "logout",
+        "responses": {
+          "200": {
+            "description": "Signed out"
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}": {
+      "get": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Household name and members",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Rename the household",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHouseholdRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input (`validation`, `bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`: the API token is read-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/invites": {
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Create an invite code",
+        "operationId": "create_invite",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not allowed with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/live": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Live change signals (WebSocket)",
+        "description": "WebSocket upgrade. Streams `LiveEvent` text frames.",
+        "operationId": "live",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching to WebSocket; frames are `LiveEvent`s",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/sync": {
+      "post": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Sync ops and changes",
+        "description": "Sends local ops and pulls changes with `seq > since` (see docs/API.md, \"Sync protocol\").",
+        "operationId": "sync",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input (`validation`, `bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`: a read-only API token sent ops",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Current user and households",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Change the display name",
+        "operationId": "update_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input (`validation`, `bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not allowed with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/delete": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Delete the account",
+        "operationId": "delete_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "`invalid_credentials` or `unauthorized`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not allowed with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/password": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Change the password",
+        "description": "Changes the password and signs out every other session, API tokens included.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "400": {
+            "description": "Invalid input (`validation`, `bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_credentials` or `unauthorized`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not allowed with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "This OpenAPI spec",
+        "description": "No auth, and works without the version header.",
+        "operationId": "openapi_json",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server-info": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Server name and API versions",
+        "description": "No auth, and works without the version header.",
+        "operationId": "server_info",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "List sessions and API tokens",
+        "description": "The caller's sessions: signed-in devices and API tokens (`kind`).",
+        "operationId": "sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Session"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sessions/{session_id}": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sign out a session",
+        "operationId": "revoke_session",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Session ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not allowed with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/tokens": {
+      "get": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "List API tokens",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApiToken"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not allowed with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Create an API token",
+        "description": "Creates an API token. The token is returned only here. Needs a device session (the app).",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApiTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateApiTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input (`validation`, `bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not allowed with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/tokens/{token_id}": {
+      "delete": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Revoke an API token",
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "description": "API token ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not allowed with an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiToken": {
+        "type": "object",
+        "description": "An API token (without its secret). Item of `GET /api/v1/tokens`.",
+        "required": [
+          "id",
+          "name",
+          "read_only",
+          "created_at_ms",
+          "last_seen_at_ms"
+        ],
+        "properties": {
+          "created_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_seen_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last use, to the hour."
+          },
+          "name": {
+            "type": "string"
+          },
+          "read_only": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuthResponse": {
+        "type": "object",
+        "description": "Returned by create-household, join and login.",
+        "required": [
+          "session_token",
+          "user",
+          "households"
+        ],
+        "properties": {
+          "households": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Household"
+            }
+          },
+          "session_token": {
+            "type": "string",
+            "description": "Bearer token: send it as `Authorization: Bearer <token>`."
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "CategoryData": {
+        "type": "object",
+        "description": "A section of a shop, e.g. \"Dairy & eggs\". Every household starts with the built-in ones\n(`BUILTIN_CATEGORIES`); members can rename them, delete them and add their own.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Built-in category this is (`\"dairy\"`), which automatic categorization maps names to.\nNull for categories people created. Set on create; can't be changed later."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CategoryField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "name"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "description": "`POST /api/v1/me/password`",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string"
+          }
+        }
+      },
+      "ContributionData": {
+        "type": "object",
+        "description": "One reason an item is on a list. A list line `(list_id, item_id)` is the sum of its\ncontributions that are not purchased and not archived.",
+        "required": [
+          "list_id",
+          "item_id",
+          "purchased",
+          "archived"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "True once removed by \"clear checked\". Hidden from the list."
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "list_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plan_entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set when this came from a planned meal; null for items added by hand."
+          },
+          "purchased": {
+            "type": "boolean"
+          },
+          "purchased_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set by the server to whoever last set `purchased = true`. Client values are ignored."
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ContributionField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "list_id"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "amount"
+                ]
+              },
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "unit"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "note"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Check (true) or uncheck (false). The server sets `purchased_by` to match.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "purchased"
+                ]
+              },
+              "value": {
+                "type": "boolean",
+                "description": "Check (true) or uncheck (false). The server sets `purchased_by` to match."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "archived"
+                ]
+              },
+              "value": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "CreateApiTokenRequest": {
+        "type": "object",
+        "description": "`POST /api/v1/tokens`: creates an API token for scripts and LLM tools. Needs a signed-in\ndevice session; API tokens can't create tokens.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What the token is for, e.g. \"Claude recipe import\". 1–100 characters."
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "A read-only token can read everything but change nothing. Defaults to false."
+          }
+        },
+        "example": {
+          "name": "Recipe importer",
+          "read_only": false
+        }
+      },
+      "CreateApiTokenResponse": {
+        "type": "object",
+        "description": "Returned once by `POST /api/v1/tokens`. The server only keeps a hash of `token`.",
+        "required": [
+          "token",
+          "api_token"
+        ],
+        "properties": {
+          "api_token": {
+            "$ref": "#/components/schemas/ApiToken"
+          },
+          "token": {
+            "type": "string",
+            "description": "Bearer token: send it as `Authorization: Bearer <token>`. Starts with `tsk_a_`."
+          }
+        }
+      },
+      "CreateHouseholdRequest": {
+        "type": "object",
+        "description": "`POST /api/v1/auth/create-household`",
+        "required": [
+          "setup_token",
+          "household_name",
+          "username",
+          "display_name",
+          "password",
+          "device_name"
+        ],
+        "properties": {
+          "device_name": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "household_name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "setup_token": {
+            "type": "string",
+            "description": "The setup token printed in the server log."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "DeleteAccountRequest": {
+        "type": "object",
+        "description": "`POST /api/v1/me/delete`: deletes the account for good. See docs/API.md for what happens\nto the household data.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "Current password, as a confirmation."
+          }
+        }
+      },
+      "Entity": {
+        "type": "object",
+        "description": "Current state of a synced entity.",
+        "required": [
+          "id",
+          "seq",
+          "deleted",
+          "data",
+          "updated_at_ms"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EntityData"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Tombstone. Never returned on a full sync (`since = 0`)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "EntityData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "item"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ItemData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "list"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ListData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "contribution"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ContributionData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "meal"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/MealData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "meal_ingredient"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/MealIngredientData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "plan_entry"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/PlanEntryData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "list_entry"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ListEntryData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "expense"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ExpenseData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "category"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/CategoryData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "store"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/StoreData"
+              }
+            }
+          }
+        ],
+        "description": "Full data of a synced entity, tagged by kind:\n`{\"type\": \"item\", \"value\": {\"name\": \"Milk\", ...}}`."
+      },
+      "EntityKind": {
+        "type": "string",
+        "enum": [
+          "item",
+          "list",
+          "contribution",
+          "meal",
+          "meal_ingredient",
+          "plan_entry",
+          "list_entry",
+          "expense",
+          "category",
+          "store"
+        ]
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "Body of every non-2xx response.",
+        "required": [
+          "error",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "bad_request",
+          "validation",
+          "unauthorized",
+          "invalid_credentials",
+          "invalid_setup_token",
+          "invalid_invite",
+          "forbidden",
+          "not_found",
+          "username_taken",
+          "client_outdated",
+          "internal",
+          "read_only_token"
+        ]
+      },
+      "ExpenseData": {
+        "type": "object",
+        "description": "One entry in the household's expense book.\n\nBalances follow from the entries alone: `paid_by` is credited `amount_minor`, and each\nmember of `split_among` is debited an equal share (see docs/API.md for the exact rounding).\nA settlement uses the same rule, which is why it moves debt back.",
+        "required": [
+          "description",
+          "amount_minor",
+          "currency",
+          "date",
+          "paid_by",
+          "split_among"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total paid, in minor units of `currency` (cents for EUR). Greater than zero."
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free text for grouping, e.g. \"Groceries\" or \"Utilities\"."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code, uppercase, e.g. \"EUR\". Balances are kept per currency."
+          },
+          "date": {
+            "type": "string",
+            "description": "Calendar date `YYYY-MM-DD` of the purchase."
+          },
+          "description": {
+            "type": "string",
+            "description": "What it was for, e.g. \"Rent\" or \"Weekly shop\"."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseKind",
+                "description": "Missing or null means `expense`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid_by": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The member who paid."
+          },
+          "split_among": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Members who share the cost equally. Not empty, no duplicates. \"The whole household\" is\nstored as the list of members at the time, so people who join later don't owe old bills."
+          }
+        }
+      },
+      "ExpenseField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "description"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "amount_minor"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "currency"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "date"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "paid_by"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "split_among"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "category"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "note"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ExpenseKind": {
+        "type": "string",
+        "description": "What an expense record is. Set on create; can't be changed later.",
+        "enum": [
+          "expense",
+          "settlement"
+        ]
+      },
+      "Household": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "HouseholdDetails": {
+        "type": "object",
+        "description": "`GET /api/v1/households/{household_id}`",
+        "required": [
+          "household",
+          "members"
+        ],
+        "properties": {
+          "household": {
+            "$ref": "#/components/schemas/Household"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            }
+          }
+        }
+      },
+      "InviteResponse": {
+        "type": "object",
+        "description": "`POST /api/v1/households/{household_id}/invites`",
+        "required": [
+          "code",
+          "expires_at_ms"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Single-use code, formatted `XXXX-XXXX`."
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ItemAlias": {
+        "type": "object",
+        "required": [
+          "alias_id",
+          "target_id",
+          "seq"
+        ],
+        "properties": {
+          "alias_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ItemData": {
+        "type": "object",
+        "description": "A grocery item in the household catalog (\"Tomatoes\", \"Milk\").\nThe server keeps at most one live item per name, compared case- and whitespace-insensitively.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Legacy free-text category from before category entities. The server converted it to\n`category_id` once; current clients ignore it and never set it."
+          },
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Category chosen by a person. Null means \"automatic\": clients derive the category from\nthe name (see docs/API.md, \"Categories\"), so a manual choice always wins."
+          },
+          "default_unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Unit suggested when this item is added (see the recommended unit codes in docs/API.md)."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ItemField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "name"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Legacy, see `ItemData::category`.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "category"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Legacy, see `ItemData::category`."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "default_unit"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Set a category by hand, or `null` to go back to automatic.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "category_id"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Set a category by hand, or `null` to go back to automatic."
+              }
+            }
+          }
+        ]
+      },
+      "JoinHouseholdRequest": {
+        "type": "object",
+        "description": "`POST /api/v1/auth/join`",
+        "required": [
+          "invite_code",
+          "username",
+          "display_name",
+          "password",
+          "device_name"
+        ],
+        "properties": {
+          "device_name": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "invite_code": {
+            "type": "string",
+            "description": "Invite code, e.g. `K7QM-2XRD` (case-insensitive; dashes/spaces ignored)."
+          },
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "ListData": {
+        "type": "object",
+        "description": "A shared list, e.g. \"Groceries\". Each new household gets one grocery list automatically.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text of a `note` list. Unused for other kinds."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListKind",
+                "description": "Missing or null means `grocery` (lists created before kinds existed)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ListEntryData": {
+        "type": "object",
+        "description": "One line of a `checklist` list.",
+        "required": [
+          "list_id",
+          "text",
+          "checked"
+        ],
+        "properties": {
+          "checked": {
+            "type": "boolean"
+          },
+          "checked_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set by the server to whoever last set `checked = true`. Client values are ignored."
+          },
+          "list_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "ListEntryField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "list_id"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Check (true) or uncheck (false). The server sets `checked_by` to match.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "checked"
+                ]
+              },
+              "value": {
+                "type": "boolean",
+                "description": "Check (true) or uncheck (false). The server sets `checked_by` to match."
+              }
+            }
+          }
+        ]
+      },
+      "ListField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "name"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "body"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ListKind": {
+        "type": "string",
+        "description": "What a list holds. The kind is chosen when the list is created and can't be changed later.",
+        "enum": [
+          "grocery",
+          "checklist",
+          "note"
+        ]
+      },
+      "LiveEvent": {
+        "type": "object",
+        "description": "Message pushed over `GET /api/v1/households/{household_id}/live` (WebSocket).\nEvents are only signals: on `changed`, call sync if `cursor` is newer than yours.",
+        "required": [
+          "kind",
+          "cursor"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The household's latest change sequence number."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LiveEventKind"
+          }
+        }
+      },
+      "LiveEventKind": {
+        "type": "string",
+        "enum": [
+          "hello",
+          "changed",
+          "household_changed"
+        ]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "description": "`POST /api/v1/auth/login`",
+        "required": [
+          "username",
+          "password",
+          "device_name"
+        ],
+        "properties": {
+          "device_name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "MeResponse": {
+        "type": "object",
+        "description": "`GET /api/v1/me`",
+        "required": [
+          "user",
+          "households"
+        ],
+        "properties": {
+          "households": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Household"
+            }
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "MealData": {
+        "type": "object",
+        "description": "A known meal in the household catalog.",
+        "required": [
+          "name",
+          "default_servings"
+        ],
+        "properties": {
+          "default_servings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of servings the ingredient amounts are written for."
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MealField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "name"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "default_servings"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "notes"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "url"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "MealIngredientData": {
+        "type": "object",
+        "description": "One ingredient of a meal.",
+        "required": [
+          "meal_id",
+          "item_id"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "meal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MealIngredientField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "item_id"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "amount"
+                ]
+              },
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "unit"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "note"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "MealSlot": {
+        "type": "string",
+        "enum": [
+          "breakfast",
+          "lunch",
+          "dinner"
+        ]
+      },
+      "Member": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "role",
+          "joined_at_ms"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "joined_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "Op": {
+        "type": "object",
+        "description": "A single change made by a client. Applying an op twice has no extra effect,\nso clients can retry a batch freely.",
+        "required": [
+          "entity_id",
+          "hlc",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/OpAction"
+          },
+          "entity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hlc": {
+            "type": "string",
+            "description": "Hybrid logical clock timestamp, `<12 hex ms>-<4 hex counter>-<node id>`,\ne.g. `0193a4f1c2d0-0000-7f3a9c01e5b24d88`. Lowercase. Compared as a string."
+          }
+        }
+      },
+      "OpAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Create the entity with all its fields. If it already exists, each field is set by\nlast-writer-wins. If it was deleted, a newer create brings it back.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "create"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/EntityData",
+                "description": "Create the entity with all its fields. If it already exists, each field is set by\nlast-writer-wins. If it was deleted, a newer create brings it back."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Delete the entity. It's kept as a tombstone so other devices learn about the delete.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "delete"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/EntityKind",
+                "description": "Delete the entity. It's kept as a tombstone so other devices learn about the delete."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_item"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ItemField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_list"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ListField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_contribution"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ContributionField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_meal"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/MealField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_meal_ingredient"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/MealIngredientField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_plan_entry"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/PlanEntryField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_list_entry"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ListEntryField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_expense"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ExpenseField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_category"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/CategoryField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_store"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/StoreField"
+              }
+            }
+          }
+        ],
+        "description": "What an op does to its entity."
+      },
+      "PlanEntryData": {
+        "type": "object",
+        "description": "A meal planned for a given day and slot.",
+        "required": [
+          "date",
+          "slot"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Calendar date `YYYY-MM-DD`. Weeks start on Monday."
+          },
+          "free_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ad-hoc meal name when not using the catalog (\"Leftovers\")."
+          },
+          "meal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A meal from the catalog. At least one of `meal_id` / `free_text` must be set."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person this meal is for; null means a household meal for everyone."
+          },
+          "servings": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Servings to cook. Defaults to the household size (household meals) or 1 (personal)."
+          },
+          "slot": {
+            "$ref": "#/components/schemas/MealSlot"
+          }
+        }
+      },
+      "PlanEntryField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "date"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "slot"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/MealSlot"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "owner_user_id"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "meal_id"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "free_text"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "servings"
+                ]
+              },
+              "value": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "note"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "RejectCode": {
+        "type": "string",
+        "enum": [
+          "invalid_hlc",
+          "clock_skew",
+          "not_found",
+          "kind_mismatch",
+          "invalid_reference",
+          "validation"
+        ]
+      },
+      "RejectedOp": {
+        "type": "object",
+        "required": [
+          "index",
+          "entity_id",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/RejectCode"
+          },
+          "entity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Position of the op in `SyncRequest.ops`."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "member"
+        ]
+      },
+      "ServerInfo": {
+        "type": "object",
+        "description": "`GET /api/v1/server-info` (no auth). Lets the app check a server URL before signing in.",
+        "required": [
+          "name",
+          "version",
+          "api_version",
+          "server_time_ms"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "`API_VERSION`: the wire protocol the server speaks."
+          },
+          "min_client_api_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`MIN_CLIENT_API_VERSION`: apps speaking an older protocol must update.\nMissing on servers from before API version 2."
+          },
+          "name": {
+            "type": "string"
+          },
+          "server_time_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "string",
+            "description": "Release version of the server, e.g. `0.3.0`. For display only."
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "description": "An item from `GET /api/v1/sessions`.",
+        "required": [
+          "id",
+          "device_name",
+          "created_at_ms",
+          "last_seen_at_ms",
+          "current"
+        ],
+        "properties": {
+          "created_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "True for the session that made this request."
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionKind",
+                "description": "`device` for an app sign-in, `api` for an API token (named by `device_name`).\nMissing on servers from before API tokens, which means `device`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_seen_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "read_only": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True for a read-only API token. Missing on servers from before API tokens."
+          }
+        }
+      },
+      "SessionKind": {
+        "type": "string",
+        "enum": [
+          "device",
+          "api"
+        ]
+      },
+      "StoreData": {
+        "type": "object",
+        "description": "A shop the household goes to, with the order its categories are laid out in, so the list\ncan be sorted along the way through the store.",
+        "required": [
+          "name",
+          "category_order"
+        ],
+        "properties": {
+          "category_order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Category IDs in walking order. Categories missing here come after these, in the\ndefault order. Replaced as a whole when edited. May mention deleted categories."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "StoreField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "name"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "category_order"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SyncRequest": {
+        "type": "object",
+        "description": "`POST /api/v1/households/{household_id}/sync`: sends local ops and pulls remote changes in one round trip.",
+        "required": [
+          "since"
+        ],
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Maximum number of changes to return (default 500, max 2000)."
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Op"
+            },
+            "description": "Ops to apply, in the order they were made locally. May be empty."
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last `cursor` this client received (0 for a full sync)."
+          }
+        }
+      },
+      "SyncResponse": {
+        "type": "object",
+        "required": [
+          "changes",
+          "aliases",
+          "rejected",
+          "cursor",
+          "has_more",
+          "full_resync",
+          "server_time_ms"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemAlias"
+            },
+            "description": "Items merged into an existing item with the same name since `since`.\nClients must replace `alias_id` with `target_id` wherever it's used."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entity"
+            },
+            "description": "Entities changed after `since`, oldest first. Includes the client's own applied ops."
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Use as `since` in the next request."
+          },
+          "full_resync": {
+            "type": "boolean",
+            "description": "True if `since` was ahead of the server (e.g. the server was restored from a backup).\nThe response is then a full sync from 0: the client must drop all synced local data\n(keeping its pending outbox) before applying `changes`."
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "True if more changes are waiting: sync again right away."
+          },
+          "rejected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RejectedOp"
+            },
+            "description": "Ops from this request that were refused. Every other op was applied, or ignored as\nstale, so drop it from the outbox."
+          },
+          "server_time_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UpdateHouseholdRequest": {
+        "type": "object",
+        "description": "`PATCH /api/v1/households/{household_id}`",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateMeRequest": {
+        "type": "object",
+        "description": "`PATCH /api/v1/me`",
+        "required": [
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          }
+        }
+      },
+      "User": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "App session token (`tsk_s_…`) or API token (`tsk_a_…`)"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "server",
+      "description": "Server information"
+    },
+    {
+      "name": "auth",
+      "description": "Households, accounts and sign-in"
+    },
+    {
+      "name": "account",
+      "description": "The signed-in user and their sessions"
+    },
+    {
+      "name": "tokens",
+      "description": "API tokens for scripts and LLM tools"
+    },
+    {
+      "name": "household",
+      "description": "Household details and invites"
+    },
+    {
+      "name": "sync",
+      "description": "Sync protocol used by the app"
+    }
+  ]
+}

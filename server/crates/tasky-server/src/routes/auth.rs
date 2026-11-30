@@ -82,11 +82,32 @@ async fn add_member(
     Ok(())
 }
 
+/// These routes don't need a session, but a request made with an API token is refused, so a
+/// script can't sign up new accounts on behalf of its user.
+fn forbid_api_token(auth: Option<AuthUser>, what: &str) -> AppResult<()> {
+    match auth {
+        Some(auth) => auth.require_device(what),
+        None => Ok(()),
+    }
+}
+
 /// `POST /api/v1/auth/create-household`: needs the setup token from the server log.
+#[utoipa::path(
+    post, path = "/api/v1/auth/create-household", summary = "Create a household and its first account", tag = "auth",
+    request_body = CreateHouseholdRequest,
+    responses(
+        (status = 200, body = AuthResponse),
+        (status = 400, description = "Invalid input (`validation`, `bad_request`)", body = tasky_api::ErrorBody),
+        (status = 403, description = "`invalid_setup_token`, or `forbidden` when sent with an API token", body = tasky_api::ErrorBody),
+        (status = 409, description = "`username_taken`", body = tasky_api::ErrorBody),
+    )
+)]
 pub async fn create_household(
     State(state): State<AppState>,
+    auth: Option<AuthUser>,
     Json(req): Json<CreateHouseholdRequest>,
 ) -> AppResult<Json<AuthResponse>> {
+    forbid_api_token(auth, "create households")?;
     let household_name = validate_name(&req.household_name, "household name", 100)?;
     let username = validate_username(&req.username)?;
     let display_name = validate_display_name(&req.display_name)?;
@@ -162,10 +183,22 @@ pub async fn create_household(
 }
 
 /// `POST /api/v1/auth/join`: creates an account in the household that issued the invite.
+#[utoipa::path(
+    post, path = "/api/v1/auth/join", summary = "Join a household with an invite code", tag = "auth",
+    request_body = JoinHouseholdRequest,
+    responses(
+        (status = 200, body = AuthResponse),
+        (status = 400, description = "Invalid input (`validation`, `bad_request`)", body = tasky_api::ErrorBody),
+        (status = 403, description = "`invalid_invite`, or `forbidden` when sent with an API token", body = tasky_api::ErrorBody),
+        (status = 409, description = "`username_taken`", body = tasky_api::ErrorBody),
+    )
+)]
 pub async fn join(
     State(state): State<AppState>,
+    auth: Option<AuthUser>,
     Json(req): Json<JoinHouseholdRequest>,
 ) -> AppResult<Json<AuthResponse>> {
+    forbid_api_token(auth, "join households")?;
     let username = validate_username(&req.username)?;
     let display_name = validate_display_name(&req.display_name)?;
     validate_password(&req.password)?;
@@ -215,6 +248,14 @@ pub async fn join(
 }
 
 /// `POST /api/v1/auth/login`
+#[utoipa::path(
+    post, path = "/api/v1/auth/login", summary = "Sign in", tag = "auth",
+    request_body = LoginRequest,
+    responses(
+        (status = 200, body = AuthResponse),
+        (status = 401, description = "`invalid_credentials`", body = tasky_api::ErrorBody),
+    )
+)]
 pub async fn login(
     State(state): State<AppState>,
     Json(req): Json<LoginRequest>,
@@ -252,6 +293,11 @@ pub async fn login(
 }
 
 /// `POST /api/v1/auth/logout`: ends the current session.
+#[utoipa::path(
+    post, path = "/api/v1/auth/logout", summary = "Sign out", tag = "auth", security(("bearer" = [])),
+    description = "Ends the current session. With an API token, revokes that token.",
+    responses((status = 200, description = "Signed out"), (status = 401, description = "Missing, unknown or revoked token", body = tasky_api::ErrorBody))
+)]
 pub async fn logout(State(state): State<AppState>, user: AuthUser) -> AppResult<()> {
     sqlx::query("DELETE FROM sessions WHERE id = ?")
         .bind(user.session_id.to_string())

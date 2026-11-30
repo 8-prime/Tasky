@@ -3,12 +3,13 @@
 The server's HTTP + WebSocket contract, written for client authors (the Android app).
 The Rust types in [`server/crates/tasky-api/src/lib.rs`](../server/crates/tasky-api/src/lib.rs) are the source of truth.
 Kotlin models generated from them are in [`api/kotlin/TaskyApi.kt`](../api/kotlin/TaskyApi.kt) (regenerate with `scripts/gen-api.sh`).
+A machine-readable OpenAPI 3.1 spec is served at `GET /api/v1/openapi.json` (copy: [`openapi.json`](openapi.json)).
 
 ## Conventions
 
 - Base path: `https://<host>/api/v1`. JSON request and response bodies, with `snake_case` keys.
 - **Version:** send `X-Tasky-Api-Version: <API version the app speaks>` with every request (see "Versions").
-- **Auth:** send `Authorization: Bearer <session_token>`. Tokens never expire on their own. They end on logout, when the session is revoked, or when the password changes (which signs out every other session).
+- **Auth:** send `Authorization: Bearer <session_token>`. Tokens never expire on their own. They end on logout, when the session is revoked, or when the password changes (which signs out every other session, API tokens included). Scripts use [API tokens](#api-tokens) the same way.
 - **IDs** are UUID strings. Clients create the IDs of synced entities themselves (UUIDv7 recommended).
 - **Timestamps** are Unix epoch milliseconds (`*_ms`, type `Long`).
 - **Tagged unions** are always `{"type": "<variant>", "value": <payload>}`. This matches kotlinx.serialization's default polymorphic encoding (`classDiscriminator = "type"`), so the generated sealed classes decode as-is.
@@ -22,6 +23,8 @@ Kotlin models generated from them are in [`api/kotlin/TaskyApi.kt`](../api/kotli
 | 401 | `invalid_credentials` | Wrong username/password |
 | 403 | `invalid_setup_token` | Wrong household-creation token |
 | 403 | `invalid_invite` | Invite code unknown, used or expired |
+| 403 | `forbidden` | Not allowed with an API token (see [API tokens](#api-tokens)) |
+| 403 | `read_only_token` | A read-only API token tried to change something |
 | 404 | `not_found` | Includes households you're not a member of |
 | 409 | `username_taken` | |
 | 426 | `client_outdated` | The app's API version is older than the server accepts: the app must be updated |
@@ -38,8 +41,11 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | 2 | Categories and stores; version headers and `client_outdated`. |
 
 - **App → server:** every request carries `X-Tasky-Api-Version`. A missing header counts as version 1.
-  Requests below the server's `MIN_CLIENT_API_VERSION` get `426 client_outdated` (except `GET /server-info`),
-  so an old app learns it must update instead of failing to read data.
+  Requests below the server's `MIN_CLIENT_API_VERSION` get `426 client_outdated` (except `GET /server-info`
+  and `GET /openapi.json`), so an old app learns it must update instead of failing to read data.
+- **Scripts and LLM tools** don't speak the sync protocol's versions and needn't send the header: on requests
+  with an API token (`Bearer tsk_a_…`) a missing header counts as the current version. App sessions
+  (`tsk_s_…`) keep the rule above, so apps behave exactly as before. A header that is sent is always checked.
 - **Server → app:** every `/api/v1` response carries `X-Tasky-Server-Api-Version` and
   `X-Tasky-Min-Client-Api-Version`; `ServerInfo` has the same as `api_version` and `min_client_api_version`
   (missing on servers before version 2, which means 1).
@@ -65,8 +71,12 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | `PATCH /me` | ✓ | `UpdateMeRequest` → `MeResponse` |
 | `POST /me/password` | ✓ | `ChangePasswordRequest` → 204 |
 | `POST /me/delete` | ✓ | `DeleteAccountRequest` → 204 (see [Deleting an account](#deleting-an-account)) |
-| `GET /sessions` | ✓ | → `[Session]` |
-| `DELETE /sessions/{id}` | ✓ | → 204 (own sessions only) |
+| `GET /openapi.json` | – | → OpenAPI 3.1 spec of `/api/v1` (works without the version header) |
+| `GET /sessions` | ✓ | → `[Session]` (devices and API tokens, see `kind`) |
+| `DELETE /sessions/{id}` | device | → 204 (own sessions only) |
+| `POST /tokens` | device | `CreateApiTokenRequest` → `CreateApiTokenResponse` (see [API tokens](#api-tokens)) |
+| `GET /tokens` | device | → `[ApiToken]` (your API tokens) |
+| `DELETE /tokens/{id}` | device | → 204 (own API tokens only) |
 | `GET /households/{hid}` | member | → `HouseholdDetails` (name + members) |
 | `PATCH /households/{hid}` | member | `UpdateHouseholdRequest` → `HouseholdDetails` |
 | `POST /households/{hid}/invites` | member | (empty body) → `InviteResponse` |
@@ -74,6 +84,37 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | `GET /households/{hid}/live` | member | WebSocket upgrade, streams `LiveEvent` |
 
 Every member can edit everything in their household. There are no per-entity permissions.
+"device" means a signed-in app session: API tokens get `403 forbidden` there, and on `PATCH /me`,
+`POST /me/password`, `POST /me/delete`, `POST /households/{hid}/invites`, and on `POST /auth/create-household` /
+`POST /auth/join` when sent with an API token.
+
+### API tokens
+
+API tokens let a script or an LLM tool read and change household data as you, without your password.
+
+- **Create** one from a signed-in session: `POST /tokens {"name": "Recipe importer", "read_only": false}`.
+  The response holds the token (`tsk_a_…`) once; the server only stores its hash. Names are 1–100 characters.
+- **Use** it like a session token: `Authorization: Bearer tsk_a_…`. It works on every route except account and
+  access management (tokens, sessions, password, profile, invites, account deletion, creating or joining
+  households), which answer `403 forbidden`. No version header needed (see "Versions").
+- **Read-only** tokens (`"read_only": true`) can read everything, including sync without ops and the live
+  feed, but every write answers `403 read_only_token`: sync requests with ops and every changing route.
+- **List and revoke:** `GET /tokens`, `DELETE /tokens/{id}`. Tokens also appear in `GET /sessions` with
+  `kind = "api"` (the name is in `device_name`), so revoking them there works too. `POST /auth/logout` with an
+  API token revokes that token. Changing the password revokes all of them.
+- Tokens are sessions under the hood: `Session.kind` is `device` or `api` and `Session.read_only` is set
+  (both missing on older servers).
+
+```sh
+# Sign in once to get a session token, then create an API token with it.
+SESSION=$(curl -s https://tasky.example.com/api/v1/auth/login \
+  -H 'X-Tasky-Api-Version: 2' -H 'Content-Type: application/json' \
+  -d '{"username": "anna", "password": "…", "device_name": "laptop"}' | jq -r .session_token)
+TOKEN=$(curl -s https://tasky.example.com/api/v1/tokens \
+  -H 'X-Tasky-Api-Version: 2' -H "Authorization: Bearer $SESSION" -H 'Content-Type: application/json' \
+  -d '{"name": "Recipe importer"}' | jq -r .token)
+curl -s https://tasky.example.com/api/v1/me -H "Authorization: Bearer $TOKEN"
+```
 
 ### Onboarding
 

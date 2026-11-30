@@ -1,11 +1,14 @@
-mod account;
-mod auth;
-mod household;
+pub(crate) mod account;
+pub(crate) mod auth;
+pub(crate) mod household;
 mod pages;
-mod sync;
+pub(crate) mod sync;
+pub(crate) mod tokens;
 
 use axum::{
     Json, Router,
+    http::header,
+    response::IntoResponse,
     routing::{delete, get, post},
 };
 use tasky_api::{API_VERSION, MIN_CLIENT_API_VERSION, ServerInfo};
@@ -15,6 +18,7 @@ use crate::{AppState, live, util::now_ms, version};
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/server-info", get(server_info))
+        .route("/openapi.json", get(openapi_json))
         .route("/auth/create-household", post(auth::create_household))
         .route("/auth/join", post(auth::join))
         .route("/auth/login", post(auth::login))
@@ -24,6 +28,8 @@ pub fn router(state: AppState) -> Router {
         .route("/me/delete", post(account::delete_account))
         .route("/sessions", get(account::sessions))
         .route("/sessions/{session_id}", delete(account::revoke_session))
+        .route("/tokens", get(tokens::list).post(tokens::create))
+        .route("/tokens/{token_id}", delete(tokens::revoke))
         .route(
             "/households/{household_id}",
             get(household::get).patch(household::update),
@@ -48,7 +54,12 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn server_info() -> Json<ServerInfo> {
+#[utoipa::path(
+    get, path = "/api/v1/server-info", summary = "Server name and API versions", tag = "server",
+    description = "No auth, and works without the version header.",
+    responses((status = 200, body = ServerInfo))
+)]
+pub async fn server_info() -> Json<ServerInfo> {
     Json(ServerInfo {
         name: "tasky".into(),
         version: env!("CARGO_PKG_VERSION").into(),
@@ -56,4 +67,16 @@ async fn server_info() -> Json<ServerInfo> {
         min_client_api_version: Some(MIN_CLIENT_API_VERSION),
         server_time_ms: now_ms(),
     })
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/openapi.json", summary = "This OpenAPI spec", tag = "server",
+    description = "No auth, and works without the version header.",
+    responses((status = 200, description = "OpenAPI 3.1 document", content_type = "application/json"))
+)]
+pub async fn openapi_json() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        crate::openapi::spec_json(),
+    )
 }
