@@ -1,5 +1,7 @@
 package dev.tasky.android.ui.list
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -51,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
@@ -62,6 +66,7 @@ import dev.tasky.android.data.db.ListEntryRow
 import dev.tasky.android.data.db.StoreRow
 import dev.tasky.android.domain.CategoryIndex
 import dev.tasky.android.domain.ListLine
+import dev.tasky.android.domain.ShareText
 import dev.tasky.android.domain.Units
 import dev.tasky.android.sync.normalizeName
 import dev.tasky.android.ui.components.AmountField
@@ -118,6 +123,19 @@ fun ShoppingListScreen(vm: ShoppingListViewModel, onManageStores: () -> Unit = {
                     }
                 },
                 actions = {
+                    val context = LocalContext.current
+                    val other = stringResource(R.string.list_uncategorized)
+                    val shareTitle = stringResource(R.string.list_share)
+                    s.list?.let { list ->
+                        IconButton(onClick = {
+                            val text = when {
+                                list.isNote -> ShareText.note(list.name, list.body)
+                                list.isChecklist -> ShareText.checklist(list.name, s.entries)
+                                else -> ShareText.grocery(list.name, s.groups, s.checked, other)
+                            }
+                            context.sharePlainText(list.name, text, shareTitle)
+                        }) { Icon(Icons.Filled.Share, shareTitle) }
+                    }
                     IconButton(onClick = { overflow = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
                     DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                         if (s.list?.isNote != true) {
@@ -256,6 +274,16 @@ fun ShoppingListScreen(vm: ShoppingListViewModel, onManageStores: () -> Unit = {
             onCreate = { name -> vm.createCategory(name) { id -> vm.setCategory(d.itemId, id) }; dialog = null },
         )
     }
+}
+
+/** Opens the share sheet with [text] as plain text. */
+private fun Context.sharePlainText(subject: String, text: String, chooserTitle: String) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    startActivity(Intent.createChooser(send, chooserTitle))
 }
 
 /** Which store this phone shops in, which decides the order of the categories. */

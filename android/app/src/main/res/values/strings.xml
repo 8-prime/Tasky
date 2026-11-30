@@ -77,6 +77,7 @@
     <string name="list_switch">Switch list</string>
     <string name="list_new">New list</string>
     <string name="list_rename">Rename list</string>
+    <string name="list_share">Share</string>
     <string name="list_delete">Delete list</string>
     <string name="list_delete_title">Delete “%1$s”?</string>
     <string name="list_delete_text">The list and everything on it are removed for everyone in the household.</string>
