@@ -124,6 +124,7 @@
   }
   .store-name {
     justify-content: flex-start;
+    text-align: left;
     border-radius: var(--radius-sm);
     color: var(--text);
   }

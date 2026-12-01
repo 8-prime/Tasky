@@ -1,6 +1,6 @@
 # Tasky
 
-Weekly meal planning, shared shopping lists and a shared expense book for a household. A self-hosted Rust server and an Android app.
+Weekly meal planning, shared shopping lists and a shared expense book for a household. A self-hosted Rust server, an Android app and a web client for the desktop.
 
 - Plan breakfast, lunch and dinner per person or for the whole household.
 - Keep a catalog of known meals with ingredients (amount + unit).
@@ -25,10 +25,13 @@ Images are published to `ghcr.io/8-prime/tasky` from `main` by CI.
 ### Binary
 
 ```sh
+(cd web && npm ci && npm run build)   # the web client, embedded with --features web
 cd server
-cargo build --release      # or: cargo zigbuild --release --target x86_64-unknown-linux-musl  (static binary)
+cargo build --release --features web  # or: cargo zigbuild --release --features web --target x86_64-unknown-linux-musl  (static binary)
 ./target/release/tasky-server --database /var/lib/tasky/tasky.db
 ```
+
+Without `--features web` the server works the same for the apps, and `/` only says that the web client isn't part of the build.
 
 | Flag / env | Default | |
 |---|---|---|
@@ -45,7 +48,11 @@ On startup the server logs:
 INFO tasky_server::setup_token: household creation token (single use): tsk_…
 ```
 
-Use that token in the app to create your household, then invite everyone else from the app.
+Use that token in the app (or the web client) to create your household, then invite everyone else from the app.
+
+**Web client:** open the server's address in a browser (e.g. `https://tasky.example.com/`). It is the same household as on the phones, built for the desktop: lists, meals, the week plan, expenses and settings, with live updates. It works online only and stores nothing but the sign-in in the browser; the Android app is the one for offline use.
+
+![The web client's grocery list](docs/screenshots/web-lists.png)
 
 **Public pages:** `/privacy` (privacy policy) and `/delete-account` (delete an account with username and password, without the app). App stores link to both.
 
@@ -67,7 +74,21 @@ tasky.example.com {
 cd server
 cargo test                 # unit + integration tests (real server over TCP)
 cargo clippy --all-targets
-../scripts/gen-api.sh      # regenerate Kotlin models after changing tasky-api (needs: cargo install typeshare-cli)
+../scripts/gen-api.sh      # regenerate the Kotlin and TypeScript models after changing tasky-api (needs: cargo install typeshare-cli)
 ```
 
-Layout: `server/` (Rust workspace) · `api/kotlin/` (generated models) · `docs/` · `android/` (Kotlin + Compose app, see [android/README.md](android/README.md)).
+### Web client
+
+Svelte 5 + Vite + TypeScript in `web/`. It talks to the server it was loaded from (`/api/v1`), so there is no server address to enter.
+
+```sh
+cd server && TASKY_SETUP_TOKEN=dev cargo run      # API on http://127.0.0.1:8080
+cd web && npm install && npm run dev             # http://localhost:5173, proxies /api (and the live WebSocket) to it
+npm run check                                    # svelte-check + TypeScript
+npm test                                         # vitest: HLC, op application, sync engine, aliases, domain logic
+npm run build                                    # web/dist, which `cargo build --features web` embeds
+```
+
+`TASKY_SERVER=http://host:port npm run dev` points the dev server at another API. The sync core (`web/src/lib/sync/`) and domain logic (`web/src/lib/domain/`) are ports of the Android app's `sync/` and `domain/` packages; keep them in step.
+
+Layout: `server/` (Rust workspace) · `web/` (Svelte web client) · `api/kotlin/` (generated models) · `docs/` · `android/` (Kotlin + Compose app, see [android/README.md](android/README.md)).

@@ -158,3 +158,45 @@ async fn browsers_authenticate_live_with_subprotocols() {
     };
     assert_eq!(r.status(), 426);
 }
+
+/// With the real client embedded, its hashed assets are served long-cached.
+#[cfg(feature = "web")]
+#[tokio::test]
+async fn embedded_assets_are_cached_for_good() {
+    let s = TestServer::start().await;
+    let index = s
+        .http
+        .get(format!("{}/", s.base))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let script = index
+        .split('"')
+        .find(|p| p.starts_with("/assets/") && p.ends_with(".js"))
+        .expect("index.html references a script under /assets/");
+    let js = s
+        .http
+        .get(format!("{}{script}", s.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(js.status(), StatusCode::OK);
+    assert_eq!(
+        js.headers()["content-type"],
+        "text/javascript; charset=utf-8"
+    );
+    assert_eq!(
+        js.headers()["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
+    let icon = s
+        .http
+        .get(format!("{}/favicon.svg", s.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(icon.headers()["content-type"], "image/svg+xml");
+}
