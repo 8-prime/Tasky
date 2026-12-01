@@ -10,7 +10,7 @@ use utoipa::{
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
 };
 
-use crate::{live, routes};
+use crate::{live, rest, routes};
 
 const DESCRIPTION: &str = "\
 Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.
@@ -21,8 +21,12 @@ token acts as its user in every household they belong to. It can't manage tokens
 the password, the profile, invites or the account (`403 forbidden`); a read-only token can't \
 change anything (`403 read_only_token`).
 
-**Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token \
-don't need it (a missing header counts as the current version). Every response carries \
+**REST API:** `/api/v1/households/{household_id}/meals`, `/items`, `/categories`, `/lists` and \
+`/plan` are plain JSON views of the household data for scripts and LLM tools. Writes become \
+normal synced changes, so the app shows them at once. Get the household ID from `GET /api/v1/me`.
+
+**Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token, \
+and requests to the REST API, don't need it (a missing header counts as the current version). Every response carries \
 `X-Tasky-Server-Api-Version` and `X-Tasky-Min-Client-Api-Version`.
 
 **Errors:** every non-2xx response has the body `{\"error\": ErrorCode, \"message\": \"…\"}`.";
@@ -51,6 +55,20 @@ don't need it (a missing header counts as the current version). Every response c
         routes::household::create_invite,
         routes::sync::sync,
         live::live,
+        rest::meals::list,
+        rest::meals::create,
+        rest::meals::get,
+        rest::meals::update,
+        rest::meals::delete,
+        rest::items::list,
+        rest::items::create,
+        rest::items::categories,
+        rest::lists::list,
+        rest::lists::get,
+        rest::lists::add_entry,
+        rest::plan::list,
+        rest::plan::create,
+        rest::plan::delete,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -60,6 +78,10 @@ don't need it (a missing header counts as the current version). Every response c
         (name = "tokens", description = "API tokens for scripts and LLM tools"),
         (name = "household", description = "Household details and invites"),
         (name = "sync", description = "Sync protocol used by the app"),
+        (name = "meals", description = "REST API for scripts and LLM tools: meals with ingredients"),
+        (name = "items", description = "REST API for scripts and LLM tools: item catalog and categories"),
+        (name = "lists", description = "REST API for scripts and LLM tools: lists"),
+        (name = "plan", description = "REST API for scripts and LLM tools: meal plan"),
     )
 )]
 struct ApiDoc;

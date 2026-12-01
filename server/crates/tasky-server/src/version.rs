@@ -17,6 +17,7 @@ use tasky_api::{
 use crate::{
     auth::{API_TOKEN_PREFIX, bearer_token},
     error::AppError,
+    rest,
 };
 
 /// API version a client speaks, from its request header.
@@ -34,9 +35,19 @@ pub fn client_api_version(req: &Request) -> Option<i32> {
 }
 
 /// Requests that may leave out the version header: those with an API token (`tsk_a_…`; apps
-/// only ever hold `tsk_s_…` session tokens, so app behaviour doesn't change).
+/// only ever hold `tsk_s_…` session tokens) and those to the REST API for scripts
+/// (`/households/{id}/meals` etc., which apps don't use). App behaviour doesn't change.
 fn header_optional(req: &Request) -> bool {
     bearer_token(req.headers()).is_some_and(|t| t.starts_with(API_TOKEN_PREFIX))
+        || is_rest_path(req.uri().path())
+}
+
+/// `…/households/{id}/<resource>[/…]` for a resource of the REST API.
+fn is_rest_path(path: &str) -> bool {
+    let mut segments = path.split('/').skip_while(|s| *s != "households").skip(2);
+    segments
+        .next()
+        .is_some_and(|resource| rest::RESOURCES.contains(&resource))
 }
 
 /// Routes that answer whatever version the client speaks: `GET /server-info`, so apps can
@@ -73,4 +84,36 @@ pub async fn check(req: Request, next: Next) -> Response {
         HeaderValue::from(MIN_CLIENT_API_VERSION),
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_rest_path;
+
+    #[test]
+    fn recognizes_rest_paths() {
+        let id = "0193a4f1-c2d0-7000-8000-000000000001";
+        for path in [
+            "meals",
+            "meals/x",
+            "items",
+            "lists/x/entries",
+            "plan",
+            "categories",
+        ] {
+            assert!(
+                is_rest_path(&format!("/api/v1/households/{id}/{path}")),
+                "{path}"
+            );
+            assert!(is_rest_path(&format!("/households/{id}/{path}")), "{path}");
+        }
+        for path in ["sync", "live", "invites", ""] {
+            assert!(
+                !is_rest_path(&format!("/api/v1/households/{id}/{path}")),
+                "{path}"
+            );
+        }
+        assert!(!is_rest_path("/api/v1/me"));
+        assert!(!is_rest_path(&format!("/api/v1/households/{id}")));
+    }
 }

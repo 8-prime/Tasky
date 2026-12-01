@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Tasky API",
-    "description": "Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.\n\n**Auth:** `Authorization: Bearer <token>`. Tokens are app sessions (`tsk_s_…`, from login) or API tokens (`tsk_a_…`, created with `POST /api/v1/tokens` from a signed-in session). An API token acts as its user in every household they belong to. It can't manage tokens, sessions, the password, the profile, invites or the account (`403 forbidden`); a read-only token can't change anything (`403 read_only_token`).\n\n**Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token don't need it (a missing header counts as the current version). Every response carries `X-Tasky-Server-Api-Version` and `X-Tasky-Min-Client-Api-Version`.\n\n**Errors:** every non-2xx response has the body `{\"error\": ErrorCode, \"message\": \"…\"}`.",
+    "description": "Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.\n\n**Auth:** `Authorization: Bearer <token>`. Tokens are app sessions (`tsk_s_…`, from login) or API tokens (`tsk_a_…`, created with `POST /api/v1/tokens` from a signed-in session). An API token acts as its user in every household they belong to. It can't manage tokens, sessions, the password, the profile, invites or the account (`403 forbidden`); a read-only token can't change anything (`403 read_only_token`).\n\n**REST API:** `/api/v1/households/{household_id}/meals`, `/items`, `/categories`, `/lists` and `/plan` are plain JSON views of the household data for scripts and LLM tools. Writes become normal synced changes, so the app shows them at once. Get the household ID from `GET /api/v1/me`.\n\n**Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token, and requests to the REST API, don't need it (a missing header counts as the current version). Every response carries `X-Tasky-Server-Api-Version` and `X-Tasky-Min-Client-Api-Version`.\n\n**Errors:** every non-2xx response has the body `{\"error\": ErrorCode, \"message\": \"…\"}`.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -342,6 +342,66 @@
         ]
       }
     },
+    "/api/v1/households/{household_id}/categories": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "List categories",
+        "description": "Built-in categories in their default (supermarket) order, then the household's own by name. Use the IDs as an item's `category_id`.",
+        "operationId": "categories",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/households/{household_id}/invites": {
       "post": {
         "tags": [
@@ -409,6 +469,384 @@
         ]
       }
     },
+    "/api/v1/households/{household_id}/items": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "List the item catalog",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Items sorted by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Item"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Create an item (or get the existing one)",
+        "description": "Names are unique ignoring case and spaces. If the item exists it is returned with 200, and `default_unit` / `category_id` are filled in where it has none; otherwise it is created (201).",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewItem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already existed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/lists": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "List the lists",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lists sorted by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ListSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/lists/{list_id}": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Get a list with its contents",
+        "description": "A checklist comes with `entries`, a grocery list with `contributions` (open ones first; cleared ones are left out), a note with `body`.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such list or household",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/lists/{list_id}/entries": {
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Add to a list",
+        "description": "Grocery list: adds the item `item_name` (or `text`) with `amount` / `unit` / `note`, creating the item if needed; amounts add up with what's already on the list. Checklist: adds an unchecked line `text`. Note: appends `text` as a new line. Answers with the whole list.",
+        "operationId": "add_entry",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewListEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such list or household",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/households/{household_id}/live": {
       "get": {
         "tags": [
@@ -452,6 +890,621 @@
           },
           "404": {
             "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/meals": {
+      "get": {
+        "tags": [
+          "meals"
+        ],
+        "summary": "List meals with their ingredients",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Meal"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "meals"
+        ],
+        "summary": "Create one meal or many",
+        "description": "Send one `NewMeal` object, or an array of them to seed many recipes at once (up to 200, all or nothing). Ingredients name their item; items are matched by name ignoring case and spaces, and created when missing. Answers with the created meal, or an array for an array.",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMeals"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedMeals"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request` or `validation`, naming the offending meal / ingredient",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/meals/{meal_id}": {
+      "get": {
+        "tags": [
+          "meals"
+        ],
+        "summary": "Get a meal",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "meal_id",
+            "in": "path",
+            "description": "Meal ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meal or household",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "meals"
+        ],
+        "summary": "Delete a meal",
+        "description": "Deletes the meal and its ingredients. Plan entries that used it keep its name as free text, as in the app.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "meal_id",
+            "in": "path",
+            "description": "Meal ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meal or household",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "meals"
+        ],
+        "summary": "Update a meal",
+        "description": "Only the fields sent change; `null` clears `notes` / `url`. `ingredients` replaces the whole list: ingredients whose item is no longer listed are deleted, new ones are added, and the rest are updated in place (matched by item).",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "meal_id",
+            "in": "path",
+            "description": "Meal ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meal or household",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/plan": {
+      "get": {
+        "tags": [
+          "plan"
+        ],
+        "summary": "List planned meals in a date range",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day, `YYYY-MM-DD`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Last day (inclusive), `YYYY-MM-DD`. At most 366 days after `from`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entries sorted by date and slot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlanEntry"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "plan"
+        ],
+        "summary": "Plan a meal",
+        "description": "Needs `meal_id` (from `GET /meals`) or `free_text`. `owner_user_id` null plans it for the whole household. Adding its ingredients to the grocery list is left to the app.",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPlanEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/plan/{entry_id}": {
+      "delete": {
+        "tags": [
+          "plan"
+        ],
+        "summary": "Remove a planned meal",
+        "description": "Also removes what it put on a list and isn't checked off yet, as in the app.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "Plan entry ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plan entry or household",
             "content": {
               "application/json": {
                 "schema": {
@@ -1132,6 +2185,35 @@
           }
         }
       },
+      "Category": {
+        "type": "object",
+        "description": "A section of a shop, e.g. \"Dairy & eggs\".",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Built-in category key (`dairy`), null for categories people added."
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "example": {
+          "id": "5c1b8f0e-3a52-5d0e-9f1b-6f1e2b7c9a01",
+          "key": "dairy",
+          "name": "Dairy & eggs"
+        }
+      },
       "CategoryData": {
         "type": "object",
         "description": "A section of a shop, e.g. \"Dairy & eggs\". Every household starts with the built-in ones\n(`BUILTIN_CATEGORIES`); members can rename them, delete them and add their own.",
@@ -1185,6 +2267,26 @@
             "type": "string"
           },
           "new_password": {
+            "type": "string"
+          }
+        }
+      },
+      "ChecklistEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "checked"
+        ],
+        "properties": {
+          "checked": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
             "type": "string"
           }
         }
@@ -1446,6 +2548,20 @@
             "type": "string"
           }
         }
+      },
+      "CreatedMeals": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Meal"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Meal"
+            }
+          }
+        ],
+        "description": "Answer of `POST /meals`: a meal for one object, an array for an array."
       },
       "DeleteAccountRequest": {
         "type": "object",
@@ -1968,6 +3084,59 @@
           "settlement"
         ]
       },
+      "GroceryContribution": {
+        "type": "object",
+        "required": [
+          "id",
+          "item_id",
+          "item_name",
+          "purchased"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plan_entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set when it came from a planned meal."
+          },
+          "purchased": {
+            "type": "boolean",
+            "description": "Checked off."
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Household": {
         "type": "object",
         "required": [
@@ -2003,6 +3172,46 @@
           }
         }
       },
+      "Ingredient": {
+        "type": "object",
+        "required": [
+          "id",
+          "item_id",
+          "item_name"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "InviteResponse": {
         "type": "object",
         "description": "`POST /api/v1/households/{household_id}/invites`",
@@ -2019,6 +3228,43 @@
             "type": "integer",
             "format": "int64"
           }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "description": "A grocery item of the household catalog. Names are unique ignoring case and spaces.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Category picked by hand (see `GET /categories`); null means automatic from the name."
+          },
+          "default_unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "example": {
+          "category_id": null,
+          "default_unit": "g",
+          "id": "0193a4f1-c2d0-7000-8000-000000000010",
+          "name": "Spaghetti"
         }
       },
       "ItemAlias": {
@@ -2226,6 +3472,71 @@
           }
         }
       },
+      "ListDetail": {
+        "type": "object",
+        "description": "A list with its contents, depending on its kind: `entries` for a checklist,\n`contributions` for a grocery list (what's on it, not cleared yet), `body` for a note.",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text of a note."
+          },
+          "contributions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/GroceryContribution"
+            },
+            "description": "Contributions of a grocery list. A line's amount is the sum of the open contributions\nof its item (see docs/API.md, \"Shopping list semantics\")."
+          },
+          "entries": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ChecklistEntry"
+            },
+            "description": "Lines of a checklist, unchecked first."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ListKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "example": {
+          "contributions": [
+            {
+              "amount": 500.0,
+              "id": "0193a4f1-c2d0-7000-8000-000000000021",
+              "item_id": "0193a4f1-c2d0-7000-8000-000000000010",
+              "item_name": "Spaghetti",
+              "note": null,
+              "plan_entry_id": null,
+              "purchased": false,
+              "unit": "g"
+            }
+          ],
+          "id": "0193a4f1-c2d0-7000-8000-000000000020",
+          "kind": "grocery",
+          "name": "Groceries"
+        }
+      },
       "ListEntryData": {
         "type": "object",
         "description": "One line of a `checklist` list.",
@@ -2368,6 +3679,27 @@
           "note"
         ]
       },
+      "ListSummary": {
+        "type": "object",
+        "description": "A list without its contents. Item of `GET /lists`.",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ListKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "LiveEvent": {
         "type": "object",
         "description": "Message pushed over `GET /api/v1/households/{household_id}/live` (WebSocket).\nEvents are only signals: on `changed`, call sync if `cursor` is newer than yours.",
@@ -2431,6 +3763,65 @@
           "user": {
             "$ref": "#/components/schemas/User"
           }
+        }
+      },
+      "Meal": {
+        "type": "object",
+        "description": "A meal of the household catalog with its ingredients.",
+        "required": [
+          "id",
+          "name",
+          "default_servings",
+          "ingredients"
+        ],
+        "properties": {
+          "default_servings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Servings the ingredient amounts are written for."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ingredient"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "example": {
+          "default_servings": 2,
+          "id": "0193a4f1-c2d0-7000-8000-000000000001",
+          "ingredients": [
+            {
+              "amount": 200.0,
+              "id": "0193a4f1-c2d0-7000-8000-000000000002",
+              "item_id": "0193a4f1-c2d0-7000-8000-000000000010",
+              "item_name": "Spaghetti",
+              "note": null,
+              "unit": "g"
+            }
+          ],
+          "name": "Spaghetti carbonara",
+          "notes": "Don't scramble the eggs.",
+          "url": null
         }
       },
       "MealData": {
@@ -2678,6 +4069,61 @@
           "dinner"
         ]
       },
+      "MealUpdate": {
+        "type": "object",
+        "description": "`PATCH /meals/{id}`: only the fields present change. `null` clears `notes` / `url`.\n`ingredients`, when present, replaces the whole list: ingredients for items no longer\nlisted are deleted, new ones added, and the others updated in place.",
+        "properties": {
+          "default_servings": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "ingredients": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NewIngredient"
+            }
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "example": {
+          "default_servings": 4,
+          "ingredients": [
+            {
+              "amount": 400,
+              "item_name": "Spaghetti",
+              "unit": "g"
+            },
+            {
+              "amount": 200,
+              "item_name": "Bacon",
+              "unit": "g"
+            }
+          ]
+        }
+      },
       "Member": {
         "type": "object",
         "required": [
@@ -2705,6 +4151,257 @@
           "username": {
             "type": "string"
           }
+        }
+      },
+      "NewIngredient": {
+        "type": "object",
+        "description": "An ingredient to write. `item_name` names a catalog item (matched ignoring case and\nspaces); a new item is created if there is none.",
+        "required": [
+          "item_name"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "0 to 1e9."
+          },
+          "item_name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`g`, `kg`, `ml`, `l`, `tsp`, `tbsp`, `pcs`, or free text (≤32 characters)."
+          }
+        },
+        "example": {
+          "amount": 200,
+          "item_name": "Spaghetti",
+          "note": null,
+          "unit": "g"
+        }
+      },
+      "NewItem": {
+        "type": "object",
+        "description": "`POST /items`. If an item with this name exists (ignoring case and spaces), it is returned\ninstead, and `default_unit` / `category_id` fill in what it doesn't have yet.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "default_unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "1–200 characters."
+          }
+        },
+        "example": {
+          "category_id": null,
+          "default_unit": "g",
+          "name": "Parmesan"
+        }
+      },
+      "NewListEntry": {
+        "type": "object",
+        "description": "`POST /lists/{id}/entries`. What happens depends on the list's kind:\n- grocery: adds `item_name` (or `text`) with `amount` / `unit` / `note`, creating the item\n  if the catalog doesn't have it;\n- checklist: adds an unchecked line `text` (or `item_name`);\n- note: appends `text` (or `item_name`) as a new line of the body.",
+        "properties": {
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "item_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "example": {
+          "amount": 2,
+          "item_name": "Milk",
+          "unit": "l"
+        }
+      },
+      "NewMeal": {
+        "type": "object",
+        "description": "`POST /meals` (one object, or an array of them).",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "default_servings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1–1000. Defaults to 2."
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewIngredient"
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "1–200 characters."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free text, e.g. the recipe steps (≤10000 characters)."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "example": {
+          "default_servings": 2,
+          "ingredients": [
+            {
+              "amount": 200,
+              "item_name": "Spaghetti",
+              "unit": "g"
+            },
+            {
+              "amount": 100,
+              "item_name": "Guanciale",
+              "unit": "g"
+            },
+            {
+              "amount": 2,
+              "item_name": "Eggs",
+              "unit": "pcs"
+            },
+            {
+              "amount": 50,
+              "item_name": "Pecorino",
+              "note": "grated",
+              "unit": "g"
+            }
+          ],
+          "name": "Spaghetti carbonara",
+          "notes": "Cook the pasta, fry the guanciale, mix eggs and cheese off the heat.",
+          "url": "https://example.com/carbonara"
+        }
+      },
+      "NewMeals": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NewMeal"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewMeal"
+            }
+          }
+        ],
+        "description": "Body of `POST /meals`: one meal or an array of meals (created all or nothing)."
+      },
+      "NewPlanEntry": {
+        "type": "object",
+        "description": "`POST /plan`. Needs `meal_id` or `free_text`.",
+        "required": [
+          "date",
+          "slot"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`."
+          },
+          "free_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ad-hoc meal name (\"Leftovers\"), ≤200 characters."
+          },
+          "meal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A member, or null for the whole household."
+          },
+          "servings": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1–1000."
+          },
+          "slot": {
+            "$ref": "#/components/schemas/MealSlot"
+          }
+        },
+        "example": {
+          "date": "2026-12-07",
+          "meal_id": "0193a4f1-c2d0-7000-8000-000000000001",
+          "servings": 4,
+          "slot": "dinner"
         }
       },
       "Op": {
@@ -2953,6 +4650,81 @@
           }
         ],
         "description": "What an op does to its entity."
+      },
+      "PlanEntry": {
+        "type": "object",
+        "description": "A planned meal.",
+        "required": [
+          "id",
+          "date",
+          "slot"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`."
+          },
+          "free_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "meal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "meal_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of `meal_id`, for convenience."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The member this meal is for; null for the whole household."
+          },
+          "servings": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Null means the default: household size for household meals, 1 for personal ones."
+          },
+          "slot": {
+            "$ref": "#/components/schemas/MealSlot"
+          }
+        },
+        "example": {
+          "date": "2026-12-07",
+          "free_text": null,
+          "id": "0193a4f1-c2d0-7000-8000-000000000030",
+          "meal_id": "0193a4f1-c2d0-7000-8000-000000000001",
+          "meal_name": "Spaghetti carbonara",
+          "note": null,
+          "owner_user_id": null,
+          "servings": 4,
+          "slot": "dinner"
+        }
       },
       "PlanEntryData": {
         "type": "object",
@@ -3516,6 +5288,22 @@
     {
       "name": "sync",
       "description": "Sync protocol used by the app"
+    },
+    {
+      "name": "meals",
+      "description": "REST API for scripts and LLM tools: meals with ingredients"
+    },
+    {
+      "name": "items",
+      "description": "REST API for scripts and LLM tools: item catalog and categories"
+    },
+    {
+      "name": "lists",
+      "description": "REST API for scripts and LLM tools: lists"
+    },
+    {
+      "name": "plan",
+      "description": "REST API for scripts and LLM tools: meal plan"
     }
   ]
 }

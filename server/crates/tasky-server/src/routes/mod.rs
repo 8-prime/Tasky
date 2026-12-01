@@ -13,7 +13,7 @@ use axum::{
 };
 use tasky_api::{API_VERSION, MIN_CLIENT_API_VERSION, ServerInfo};
 
-use crate::{AppState, live, util::now_ms, version};
+use crate::{AppState, live, rest, util::now_ms, version};
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
@@ -40,6 +40,42 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/households/{household_id}/sync", post(sync::sync))
         .route("/households/{household_id}/live", get(live::live))
+        // REST API for scripts and LLM tools (see rest/mod.rs).
+        .route(
+            "/households/{household_id}/meals",
+            get(rest::meals::list).post(rest::meals::create),
+        )
+        .route(
+            "/households/{household_id}/meals/{meal_id}",
+            get(rest::meals::get)
+                .patch(rest::meals::update)
+                .delete(rest::meals::delete),
+        )
+        .route(
+            "/households/{household_id}/items",
+            get(rest::items::list).post(rest::items::create),
+        )
+        .route(
+            "/households/{household_id}/categories",
+            get(rest::items::categories),
+        )
+        .route("/households/{household_id}/lists", get(rest::lists::list))
+        .route(
+            "/households/{household_id}/lists/{list_id}",
+            get(rest::lists::get),
+        )
+        .route(
+            "/households/{household_id}/lists/{list_id}/entries",
+            post(rest::lists::add_entry),
+        )
+        .route(
+            "/households/{household_id}/plan",
+            get(rest::plan::list).post(rest::plan::create),
+        )
+        .route(
+            "/households/{household_id}/plan/{entry_id}",
+            delete(rest::plan::delete),
+        )
         .layer(axum::middleware::from_fn(version::check));
 
     Router::new()
