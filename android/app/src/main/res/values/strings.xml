@@ -161,10 +161,6 @@
         <item quantity="one">%1$d serving</item>
         <item quantity="other">%1$d servings</item>
     </plurals>
-    <plurals name="meals_summary_ingredients">
-        <item quantity="one">%1$d ingredient</item>
-        <item quantity="other">%1$d ingredients</item>
-    </plurals>
     <!-- Planner -->
     <string name="slot_breakfast">Breakfast</string>
     <string name="slot_lunch">Lunch</string>
@@ -196,6 +192,90 @@
         <item quantity="one">Add %1$d item</item>
         <item quantity="other">Add %1$d items</item>
     </plurals>
+    <!-- Meal catalog -->
+    <string name="catalog_search">Search meals or ingredients</string>
+    <string name="catalog_clear_search">Clear search</string>
+    <string name="catalog_filters">Filters</string>
+    <plurals name="catalog_filters_active">
+        <item quantity="one">Filters, %1$d active</item>
+        <item quantity="other">Filters, %1$d active</item>
+    </plurals>
+    <string name="catalog_clear_all">Clear all</string>
+    <string name="catalog_no_match">No meals match.</string>
+    <string name="catalog_sort">Sort</string>
+    <plurals name="catalog_show_n">
+        <item quantity="one">Show %1$d meal</item>
+        <item quantity="other">Show %1$d meals</item>
+    </plurals>
+    <string name="sort_name">Name</string>
+    <string name="sort_recently_added">Recently added</string>
+    <string name="sort_last_cooked">Last cooked</string>
+    <string name="sort_quickest">Quickest</string>
+    <string name="filter_ingredients">Ingredients</string>
+    <string name="filter_contains">Contains</string>
+    <string name="filter_without">Doesn’t contain</string>
+    <string name="filter_chip_with">With %1$s</string>
+    <string name="filter_chip_without">No %1$s</string>
+    <string name="filter_remove">Remove %1$s</string>
+    <string name="filter_total_time">Total time</string>
+    <string name="filter_max_minutes">≤ %1$d min</string>
+    <string name="filter_difficulty">Difficulty</string>
+    <string name="filter_course">Course</string>
+    <string name="filter_cuisine">Cuisine</string>
+    <string name="filter_diet">Diet</string>
+    <string name="filter_tags">Tags</string>
+    <string name="filter_history">History</string>
+    <string name="filter_never_cooked">Never cooked</string>
+    <plurals name="filter_not_cooked_weeks">
+        <item quantity="one">Not cooked in %1$d week</item>
+        <item quantity="other">Not cooked in %1$d weeks</item>
+    </plurals>
+    <string name="difficulty_easy">Easy</string>
+    <string name="difficulty_medium">Medium</string>
+    <string name="difficulty_hard">Hard</string>
+    <string name="diet_vegetarian">Vegetarian</string>
+    <string name="diet_vegan">Vegan</string>
+    <string name="diet_pescatarian">Pescatarian</string>
+    <string name="diet_gluten_free">Gluten-free</string>
+    <string name="diet_dairy_free">Dairy-free</string>
+    <string name="minutes_short">%1$d min</string>
+    <string name="hours_short">%1$d h</string>
+    <string name="hours_minutes_short">%1$d h %2$d min</string>
+    <!-- Meal page -->
+    <string name="page_prep">Prep %1$s</string>
+    <string name="page_cook">Cook %1$s</string>
+    <string name="page_total">Total %1$s</string>
+    <string name="page_cook_action">Cook</string>
+    <string name="page_plan">Plan…</string>
+    <string name="page_steps">Steps</string>
+    <string name="page_source">Recipe at %1$s</string>
+    <string name="page_recipe_for">The recipe is for %1$s.</string>
+    <string name="page_fewer_servings">Fewer servings</string>
+    <string name="page_more_servings">More servings</string>
+    <string name="plan_open_meal">Show recipe</string>
+    <string name="plan_entry_actions">More actions</string>
+    <!-- Recipe editor -->
+    <string name="editor_prep_minutes">Prep (min)</string>
+    <string name="editor_cook_minutes">Cook (min)</string>
+    <string name="editor_image_url">Photo link</string>
+    <string name="editor_not_set">Not set</string>
+    <string name="editor_other_course">Other course</string>
+    <string name="editor_add_tag">Add tag</string>
+    <string name="editor_add_step">Add step</string>
+    <string name="editor_step_n">Step %1$d</string>
+    <string name="editor_step_section">Section heading</string>
+    <string name="editor_add_heading">Add section heading</string>
+    <string name="editor_remove_heading">Remove section heading</string>
+    <string name="editor_move_up">Move up</string>
+    <string name="editor_move_down">Move down</string>
+    <string name="editor_delete_step">Delete step</string>
+    <string name="editor_paste_steps">Paste steps</string>
+    <string name="editor_paste_help">One step per line. Numbering like “1.” or “Step 2:” is removed.</string>
+    <plurals name="editor_add_n_steps">
+        <item quantity="one">Add %1$d step</item>
+        <item quantity="other">Add %1$d steps</item>
+    </plurals>
+    <string name="editor_ingredient_section">Section (e.g. Dough)</string>
     <!-- Expenses -->
     <string name="expenses_title">Expenses</string>
     <string name="expenses_empty">No expenses yet. Add what you spend for the household, and Tasky works out who owes whom.</string>

@@ -35,7 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** The app has no recipe UI yet, but must keep recipe fields intact when a meal is edited. */
+/** Recipe fields through the repository: create, edit (only changed fields are sent) and sync. */
 @RunWith(RobolectricTestRunner::class)
 class MealRecipeTest {
     private lateinit var db: TaskyDatabase
@@ -122,5 +122,85 @@ class MealRecipeTest {
         assertNull(row.recipeDifficulty)
         assertEquals(MealData("Bread", 1, steps = emptyList(), tags = emptyList(), course = emptyList(), diets = emptyList()), row.toData())
         assertNull(db.entities().mealIngredient("i")!!.section)
+    }
+
+    private fun input(data: MealData) = TaskyRepository.MealInput(
+        data.name, data.default_servings, data.notes, data.url, data.steps.orEmpty(), data.prep_minutes, data.cook_minutes,
+        data.image_url, data.tags.orEmpty(), data.course.orEmpty(), data.cuisine, data.diets.orEmpty(), data.difficulty,
+    )
+
+    @Test
+    fun createsAWholeRecipeInOneOp() = runBlocking {
+        val id = repo.createMeal(input(recipe).copy(name = "  Pizza ", steps = recipe.steps!! + RecipeStep("   "), cuisine = " Italian "))
+        val created = outbox().single() as OpAction.Create
+        assertEquals(EntityData.Meal(recipe), created.value)
+        assertEquals(recipe, db.entities().meal(id)!!.toData())
+    }
+
+    @Test
+    fun updateSendsOnlyChangedRecipeFields() = runBlocking {
+        receive(entity("m", EntityData.Meal(recipe), 1))
+        val row = db.entities().meal("m")!!
+
+        // Same content (diets in another order, padded text, a blank step): nothing to send.
+        repo.updateMeal(
+            row,
+            input(recipe).copy(
+                cuisine = "Italian ", diets = listOf(Diet.Vegetarian), steps = recipe.steps!! + RecipeStep(""),
+                notes = " Hot oven. ",
+            ),
+        )
+        assertEquals(emptyList<OpAction>(), outbox())
+
+        val steps = listOf(RecipeStep("Bake.", "Oven"), RecipeStep("Knead, then rest.", "Dough"))
+        repo.updateMeal(
+            row,
+            input(recipe).copy(
+                steps = steps, prepMinutes = 45, cookMinutes = null, imageUrl = " ", tags = listOf("kid-friendly"),
+                course = listOf("Main", "Baking"), cuisine = null, diets = listOf(Diet.Vegan, Diet.Vegetarian), difficulty = RecipeDifficulty.Hard,
+            ),
+        )
+        assertEquals(
+            listOf<OpAction>(
+                OpAction.SetMeal(MealField.Steps(steps)),
+                OpAction.SetMeal(MealField.PrepMinutes(45)),
+                OpAction.SetMeal(MealField.CookMinutes(null)),
+                OpAction.SetMeal(MealField.ImageUrl(null)),
+                OpAction.SetMeal(MealField.Tags(listOf("kid-friendly"))),
+                OpAction.SetMeal(MealField.Course(listOf("Main", "Baking"))),
+                OpAction.SetMeal(MealField.Cuisine(null)),
+                OpAction.SetMeal(MealField.Diets(listOf(Diet.Vegetarian, Diet.Vegan))),
+                OpAction.SetMeal(MealField.Difficulty(RecipeDifficulty.Hard)),
+            ),
+            outbox(),
+        )
+        val after = db.entities().meal("m")!!
+        assertEquals(steps, after.stepList)
+        assertNull(after.imageUrl)
+        assertEquals(listOf(Diet.Vegetarian, Diet.Vegan), after.dietList)
+        assertEquals("Pizza", after.name)
+    }
+
+    @Test
+    fun ingredientSections() = runBlocking {
+        receive(entity("m", EntityData.Meal(recipe), 1))
+        repo.addIngredient("m", "Flour", 500.0, "g", null, " Dough ")
+        val ing = db.queries().ingredientsNow("m").single()
+        assertEquals("Dough", ing.section)
+        val before = outbox().size
+
+        // Not passing a section keeps it; passing one changes only that field.
+        repo.updateIngredient(ing, "Flour", 500.0, "g", null)
+        assertEquals(before, outbox().size)
+        repo.updateIngredient(ing, "Flour", 500.0, "g", null, "Topping")
+        repo.updateIngredient(db.queries().ingredientsNow("m").single(), "Flour", 500.0, "g", null, " ")
+        assertEquals(
+            listOf<OpAction>(
+                OpAction.SetMealIngredient(MealIngredientField.Section("Topping")),
+                OpAction.SetMealIngredient(MealIngredientField.Section(null)),
+            ),
+            outbox().drop(before),
+        )
+        assertNull(db.queries().ingredientsNow("m").single().section)
     }
 }

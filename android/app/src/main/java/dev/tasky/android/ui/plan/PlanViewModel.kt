@@ -34,6 +34,9 @@ data class EntryView(
     val hasIngredients: Boolean,
     /** Contributions on a list that came from this entry. */
     val onListCount: Int,
+    /** True if the entry is a meal from the catalog (it has a page to open). */
+    val isCatalogMeal: Boolean = false,
+    val imageUrl: String? = null,
 )
 
 data class DayPlan(val date: LocalDate, val slots: Map<MealSlot, List<EntryView>>)
@@ -89,6 +92,8 @@ class PlanViewModel(
                 servings = MealPlanning.servings(e, memberCount),
                 hasIngredients = meal != null && (c.ingredientCounts[meal.id] ?: 0) > 0,
                 onListCount = c.onList[e.id] ?: 0,
+                isCatalogMeal = meal != null,
+                imageUrl = meal?.imageUrl,
             )
         }
         PlanState(

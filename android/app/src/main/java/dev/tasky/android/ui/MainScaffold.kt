@@ -54,6 +54,8 @@ import dev.tasky.android.ui.list.ShoppingListScreen
 import dev.tasky.android.ui.list.ShoppingListViewModel
 import dev.tasky.android.ui.meals.MealEditScreen
 import dev.tasky.android.ui.meals.MealEditViewModel
+import dev.tasky.android.ui.meals.MealPageScreen
+import dev.tasky.android.ui.meals.MealPageViewModel
 import dev.tasky.android.ui.meals.MealsScreen
 import dev.tasky.android.ui.meals.MealsViewModel
 import dev.tasky.android.ui.plan.PlanScreen
@@ -73,6 +75,8 @@ import kotlinx.serialization.Serializable
 @Serializable object ExpensesRoute
 @Serializable object HouseholdRoute
 @Serializable data class MealEditRoute(val mealId: String? = null)
+/** A meal's page; from the planner with the entry, so it starts at the planned servings. */
+@Serializable data class MealRoute(val mealId: String, val planEntryId: String? = null)
 @Serializable object StoresRoute
 @Serializable data class StoreEditRoute(val storeId: String)
 
@@ -158,10 +162,27 @@ fun MainScaffold(container: AppContainer) {
                 StoreEditScreen(viewModel { StoreEditViewModel(container.repository, route.storeId, container.undo) }) { nav.popBackStack() }
             }
             composable<PlanRoute> {
-                PlanScreen(viewModel { PlanViewModel(container.repository, container.sessions, container.undo) })
+                PlanScreen(viewModel { PlanViewModel(container.repository, container.sessions, container.undo) }) { mealId, entryId ->
+                    nav.navigate(MealRoute(mealId, entryId))
+                }
             }
             composable<MealsRoute> {
-                MealsScreen(viewModel { MealsViewModel(container.repository) }) { id -> nav.navigate(MealEditRoute(id)) }
+                MealsScreen(
+                    viewModel { MealsViewModel(container.repository) },
+                    onOpen = { id -> nav.navigate(MealRoute(id)) },
+                    // Later: a choice between typing a recipe and importing one from a URL.
+                    onNewMeal = { nav.navigate(MealEditRoute(null)) },
+                )
+            }
+            composable<MealRoute> { entry ->
+                val route = entry.toRoute<MealRoute>()
+                MealPageScreen(
+                    viewModel { MealPageViewModel(container.repository, route.mealId, route.planEntryId, container.undo) },
+                    onBack = { nav.popBackStack() },
+                    onEdit = { nav.navigate(MealEditRoute(route.mealId)) },
+                    // TODO(cooking mode): open the step-by-step cooking screen; the button stays hidden until then.
+                    onCook = null,
+                )
             }
             composable<MealEditRoute> { entry ->
                 val route = entry.toRoute<MealEditRoute>()

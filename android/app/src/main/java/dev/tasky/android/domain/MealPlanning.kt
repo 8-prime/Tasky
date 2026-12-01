@@ -11,9 +11,10 @@ import java.time.temporal.TemporalAdjusters
 
 /** A contribution "add to list" would create, shown in the checklist before adding. */
 data class ProposedContribution(
-    /** Deterministic: uuidv5("<plan_entry_id>:<meal_ingredient_id>"). */
+    /** Deterministic: uuidv5("<plan_entry_id>:<meal_ingredient_id>"); a new UUIDv7 without a plan entry. */
     val id: String,
-    val planEntryId: String,
+    /** Null when added straight from a meal's page, not from the planner. */
+    val planEntryId: String?,
     val ingredientId: String,
     val itemId: String,
     val itemName: String,
@@ -44,23 +45,39 @@ object MealPlanning {
         memberCount: Int,
     ): List<ProposedContribution> = entries.sortedWith(compareBy({ it.date }, { slotOrder(it.slot) })).flatMap { entry ->
         val meal = entry.mealId?.let(meals::get) ?: return@flatMap emptyList()
-        val servings = servings(entry, memberCount)
-        ingredientsByMeal[meal.id].orEmpty().mapNotNull { ing ->
-            val item = items[ing.itemId] ?: return@mapNotNull null
-            ProposedContribution(
-                id = Uuids.contributionId(entry.id, ing.id),
-                planEntryId = entry.id,
-                ingredientId = ing.id,
-                itemId = ing.itemId,
-                itemName = item.name,
-                amount = ing.amount?.let { it * servings / meal.defaultServings.coerceAtLeast(1) },
-                unit = ing.unit?.takeIf { it.isNotBlank() } ?: item.defaultUnit,
-                note = ing.note,
-                mealName = meal.name,
-                date = entry.date,
-            )
-        }
+        proposeMeal(meal, ingredientsByMeal[meal.id].orEmpty(), items, servings(entry, memberCount), entry)
     }
+
+    /**
+     * Contributions for one meal at [servings]. With a [planEntry] the ids are the deterministic
+     * ones (adding twice does nothing); without one (straight from the meal's page) they are new.
+     */
+    fun proposeMeal(
+        meal: MealRow,
+        ingredients: List<MealIngredientRow>,
+        items: Map<String, ItemRow>,
+        servings: Int,
+        planEntry: PlanEntryRow?,
+        today: String = java.time.LocalDate.now().toString(),
+    ): List<ProposedContribution> = ingredients.mapNotNull { ing ->
+        val item = items[ing.itemId] ?: return@mapNotNull null
+        ProposedContribution(
+            id = planEntry?.let { Uuids.contributionId(it.id, ing.id) } ?: Uuids.v7(),
+            planEntryId = planEntry?.id,
+            ingredientId = ing.id,
+            itemId = ing.itemId,
+            itemName = item.name,
+            amount = scale(ing.amount, servings, meal.defaultServings),
+            unit = ing.unit?.takeIf { it.isNotBlank() } ?: item.defaultUnit,
+            note = ing.note,
+            mealName = meal.name,
+            date = planEntry?.date ?: today,
+        )
+    }
+
+    /** An ingredient amount written for [defaultServings], scaled to [servings]. */
+    fun scale(amount: Double?, servings: Int, defaultServings: Int): Double? =
+        amount?.let { it * servings / defaultServings.coerceAtLeast(1) }
 
     fun slotOrder(slot: String): Int = when (slot) {
         "breakfast" -> 0

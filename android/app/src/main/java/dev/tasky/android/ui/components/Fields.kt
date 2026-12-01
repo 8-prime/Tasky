@@ -43,6 +43,7 @@ fun ItemNameField(
     modifier: Modifier = Modifier,
     isError: Boolean = false,
     focusRequester: FocusRequester? = null,
+    label: Int = R.string.field_item,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val query = normalizeName(value)
@@ -60,7 +61,7 @@ fun ItemNameField(
                 onValueChange(it)
                 expanded = true
             },
-            label = { Text(stringResource(R.string.field_item)) },
+            label = { Text(stringResource(label)) },
             singleLine = true,
             isError = isError,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),

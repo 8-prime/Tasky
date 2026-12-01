@@ -132,6 +132,9 @@ interface QueryDao {
     @Query("SELECT * FROM meal_ingredients") suspend fun allIngredientsNow(): List<MealIngredientRow>
     @Query("SELECT * FROM items") suspend fun itemsNow(): List<ItemRow>
 
+    /** Plan entries of catalog meals (for "last cooked"). */
+    @Query("SELECT * FROM plan_entries WHERE mealId IS NOT NULL") fun mealPlanEntries(): Flow<List<PlanEntryRow>>
+    @Query("SELECT * FROM plan_entries WHERE id = :id") fun planEntryFlow(id: String): Flow<PlanEntryRow?>
     @Query("SELECT * FROM plan_entries WHERE mealId = :mealId") suspend fun planEntriesForMeal(mealId: String): List<PlanEntryRow>
 
     @Query("SELECT * FROM expenses ORDER BY date DESC, id DESC") fun expenses(): Flow<List<ExpenseRow>>
