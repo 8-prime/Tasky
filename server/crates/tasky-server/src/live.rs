@@ -44,6 +44,11 @@ impl LiveHub {
 }
 
 /// `GET /api/v1/households/{household_id}/live`
+#[utoipa::path(
+    get, path = "/api/v1/households/{household_id}/live", summary = "Live change signals (WebSocket)", tag = "sync", security(("bearer" = [])), params(("household_id" = Uuid, Path, description = "Household ID")),
+    description = "WebSocket upgrade. Streams `LiveEvent` text frames.",
+    responses((status = 101, description = "Switching to WebSocket; frames are `LiveEvent`s", body = LiveEvent), (status = 401, description = "Missing, unknown or revoked token", body = tasky_api::ErrorBody), (status = 404, description = "Household not found or not a member", body = tasky_api::ErrorBody))
+)]
 pub async fn live(
     State(state): State<AppState>,
     user: AuthUser,

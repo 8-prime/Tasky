@@ -14,6 +14,12 @@ use crate::{
 };
 
 /// `POST /api/v1/households/{household_id}/sync`
+#[utoipa::path(
+    post, path = "/api/v1/households/{household_id}/sync", summary = "Sync ops and changes", tag = "sync", security(("bearer" = [])), params(("household_id" = Uuid, Path, description = "Household ID")),
+    description = "Sends local ops and pulls changes with `seq > since` (see docs/API.md, \"Sync protocol\").",
+    request_body = SyncRequest,
+    responses((status = 200, body = SyncResponse), (status = 400, description = "Invalid input (`validation`, `bad_request`)", body = tasky_api::ErrorBody), (status = 401, description = "Missing, unknown or revoked token", body = tasky_api::ErrorBody), (status = 403, description = "`read_only_token`: a read-only API token sent ops", body = tasky_api::ErrorBody), (status = 404, description = "Household not found or not a member", body = tasky_api::ErrorBody))
+)]
 pub async fn sync(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -21,6 +27,9 @@ pub async fn sync(
     Json(req): Json<SyncRequest>,
 ) -> AppResult<Json<SyncResponse>> {
     auth.require_member(&state, household_id).await?;
+    if !req.ops.is_empty() {
+        auth.require_write()?;
+    }
     if req.ops.len() > MAX_OPS_PER_REQUEST {
         return Err(AppError::validation(format!(
             "at most {MAX_OPS_PER_REQUEST} ops per request"

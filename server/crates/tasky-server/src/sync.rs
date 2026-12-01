@@ -628,7 +628,8 @@ async fn resolve_alias(conn: &mut SqliteConnection, ctx: &Ctx, id: Uuid) -> sqlx
         .unwrap_or(id))
 }
 
-async fn find_item_by_name(
+/// Live item with this normalized name (see [`normalize_name`]), if any.
+pub async fn find_item_by_name(
     conn: &mut SqliteConnection,
     ctx: &Ctx,
     norm_name: &str,

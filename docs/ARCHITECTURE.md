@@ -17,7 +17,7 @@ Tasky is a shared weekly meal planner and shopping list for a household. It has 
 | Expenses | A shared expense book: who paid, and which members share the cost (equally). "Whole household" is the member list at the time. Balances per currency are computed on the client with integer cents; repayments are recorded as settlements. Receipt scanning and per-item splits come later. |
 | Categories | Every household starts with built-in categories (fruit & vegetables, dairy, …) and can rename, delete and add its own. Categories are entities with IDs, so renaming one doesn't break anything that refers to it. Items are categorized automatically from their name on the client (English and German keywords). A category picked by hand is stored on the item and always wins; there's no stored "automatic" value, so better guessing in a newer app also improves old items. |
 | Store layouts | A `store` holds the order its categories are walked in. Each phone picks the store it's shopping in (a device setting), and the list is grouped by category in that order. Planned next: item locations per store (aisle/shelf or coordinates) and a route through the store. They would be a separate entity keyed by store and item, so a store layout stays the fallback for items without a known location. |
-| Versions | App and server exchange an integer API version on every request/response. A server refuses apps that are too old (`426 client_outdated`); an app stops syncing with a server that's too old. Either way the app shows who has to update and keeps local edits queued until versions fit. |
+| Versions | App and server exchange an integer API version on every request/response. A server refuses apps that are too old (`426 client_outdated`); an app stops syncing with a server that's too old. Either way the app shows who has to update and keeps local edits queued until versions fit. Scripts using an API token may leave the version header out. |
 | Units | Metric. Converted within a dimension (g/kg, ml/l/tsp/tbsp, pcs); different dimensions are shown side by side. |
 | Language | English. All strings live in Android resources. |
 
@@ -40,6 +40,9 @@ A CRDT library (Automerge/Yrs) was deliberately not used: this data is records w
 ## Server
 
 - Rust 2024, axum 0.8, tokio, sqlx 0.9 + SQLite (WAL), argon2id passwords, and sha256-hashed opaque session tokens.
+- API tokens for scripts and LLM tools are sessions with `kind = 'api'` (and an optional `read_only` flag), so the one bearer-token extractor serves both.
+- A small REST API (`/households/{id}/meals`, `/items`, `/lists`, `/plan`, `/categories`) for scripts and LLM tools. Its writes are sync ops with server-minted HLCs, applied by `sync.rs` in one transaction and announced on the live channel, so there is no second write path.
+- OpenAPI 3.1 spec generated with utoipa from the handlers and the `tasky-api` types (feature `openapi`), served at `/api/v1/openapi.json` and committed as `docs/openapi.json` (a test keeps it current).
 - SQLite with one write connection (no write contention) plus a read pool. Entities are stored generically (`entities` table: JSON `data` + per-field `clocks`), and each write is validated against the typed structs in `tasky-api`.
 - `server/crates/tasky-api`: wire types, the single source of truth. Kotlin models are generated with typeshare (`scripts/gen-api.sh` → `api/kotlin/TaskyApi.kt`).
 - `server/crates/tasky-server`: the binary plus a library, so integration tests start the real app over TCP.
@@ -48,16 +51,18 @@ A CRDT library (Automerge/Yrs) was deliberately not used: this data is records w
 server/crates/tasky-server/src/
   main.rs         CLI/env config, tracing, graceful shutdown
   lib.rs          AppState + build()
-  routes/         auth, account (me/sessions), household (+invites), sync
+  routes/         auth, account (me/sessions), tokens (API tokens), household (+invites), sync
+  openapi.rs      OpenAPI spec
+  rest/           REST API for scripts/LLMs (meals, items, lists, plan); writes go through sync.rs
   sync.rs         op application (LWW), validation, change feed
   categories.rs   built-in categories, one-time upgrade of older households
-  hlc.rs          HLC validation
+  hlc.rs          HLC validation, server HLC clock for REST writes
   live.rs         per-household broadcast + WebSocket
-  auth.rs         passwords, sessions, AuthUser extractor
+  auth.rs         passwords, sessions and API tokens, AuthUser extractor
   setup_token.rs  household creation token
   invite.rs       invite codes
 migrations/       SQLite schema
-tests/            auth, sync and live integration tests
+tests/            auth, API token, REST, sync, live and OpenAPI integration tests
 ```
 
 ## Android (next)

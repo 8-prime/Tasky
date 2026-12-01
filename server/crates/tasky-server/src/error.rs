@@ -47,9 +47,10 @@ fn status_for(code: ErrorCode) -> StatusCode {
     match code {
         ErrorCode::BadRequest | ErrorCode::Validation => StatusCode::BAD_REQUEST,
         ErrorCode::Unauthorized | ErrorCode::InvalidCredentials => StatusCode::UNAUTHORIZED,
-        ErrorCode::InvalidSetupToken | ErrorCode::InvalidInvite | ErrorCode::Forbidden => {
-            StatusCode::FORBIDDEN
-        }
+        ErrorCode::InvalidSetupToken
+        | ErrorCode::InvalidInvite
+        | ErrorCode::Forbidden
+        | ErrorCode::ReadOnlyToken => StatusCode::FORBIDDEN,
         ErrorCode::NotFound => StatusCode::NOT_FOUND,
         ErrorCode::UsernameTaken => StatusCode::CONFLICT,
         ErrorCode::ClientOutdated => StatusCode::UPGRADE_REQUIRED,
