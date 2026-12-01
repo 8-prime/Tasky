@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasky.android.data.db.TaskyDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,6 +92,43 @@ class MigrationTest {
         }
         db.execSQL("INSERT INTO categories (id, name, `key`) VALUES ('c1', 'Dairy & eggs', 'dairy')")
         db.execSQL("INSERT INTO stores (id, name, categoryOrder) VALUES ('s1', 'Aldi', 'c1')")
+        db.close()
+    }
+
+    @Test
+    fun v4ToV5AddsRecipeFieldsAndKeepsMealsAndTheOutbox() {
+        helper.createDatabase(DB, 4).apply {
+            execSQL("INSERT INTO meals (id, name, defaultServings, notes, url) VALUES ('m1', 'Pasta', 2, 'Salt the water', NULL)")
+            execSQL("INSERT INTO meal_ingredients (id, mealId, itemId, amount, unit, note) VALUES ('i1', 'm1', 'x', 200.0, 'g', NULL)")
+            execSQL("INSERT INTO outbox (entityId, op, inFlight) VALUES ('e1', '{\"pending\":true}', 0)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 5, true)
+
+        db.query(
+            "SELECT name, notes, steps, prepMinutes, cookMinutes, imageUrl, tags, course, cuisine, diets, difficulty " +
+                "FROM meals WHERE id = 'm1'",
+        ).use { c ->
+            c.moveToFirst()
+            assertEquals("Pasta", c.getString(0))
+            assertEquals("Salt the water", c.getString(1))
+            assertEquals("[]", c.getString(2))
+            assertTrue(c.isNull(3) && c.isNull(4) && c.isNull(5))
+            assertEquals("[]", c.getString(6))
+            assertEquals("[]", c.getString(7))
+            assertNull(c.getString(8))
+            assertEquals("[]", c.getString(9))
+            assertNull(c.getString(10))
+        }
+        db.query("SELECT amount, section FROM meal_ingredients WHERE id = 'i1'").use { c ->
+            c.moveToFirst()
+            assertEquals(200.0, c.getDouble(0), 0.0)
+            assertNull(c.getString(1))
+        }
+        db.query("SELECT entityId FROM outbox").use { c ->
+            assertEquals(1, c.count)
+        }
         db.close()
     }
 

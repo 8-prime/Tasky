@@ -424,8 +424,7 @@ async fn meal_planning_flow() {
                     OpAction::Create(EntityData::Meal(MealData {
                         name: "Shakshuka".into(),
                         default_servings: 2,
-                        notes: None,
-                        url: None,
+                        ..Default::default()
                     })),
                 ),
                 anna.op(
@@ -436,6 +435,7 @@ async fn meal_planning_flow() {
                         amount: Some(400.0),
                         unit: Some("g".into()),
                         note: None,
+                        section: None,
                     })),
                 ),
                 anna.op(household_dinner, plan(None, MealSlot::Dinner)),
@@ -760,6 +760,225 @@ async fn lists_from_older_clients_default_to_no_kind() {
         panic!()
     };
     assert_eq!((l.kind, l.body.as_deref()), (None, None));
+}
+
+fn as_meal(e: &Entity) -> &MealData {
+    match &e.data {
+        EntityData::Meal(m) => m,
+        other => panic!("not a meal: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn recipe_fields_sync_field_by_field() {
+    let s = TestServer::start().await;
+    let anna = s.create_household("anna").await;
+    let bob = s.join(&anna, "bob").await;
+    let (meal, flour, ing) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let recipe = MealData {
+        name: "Pizza".into(),
+        default_servings: 4,
+        steps: vec![
+            RecipeStep {
+                text: "Knead for 10 minutes.".into(),
+                section: Some("Dough".into()),
+            },
+            RecipeStep {
+                text: "Bake at 250 °C.".into(),
+                section: None,
+            },
+        ],
+        prep_minutes: Some(30),
+        cook_minutes: Some(12),
+        image_url: Some("https://example.com/pizza.jpg".into()),
+        tags: vec!["weekend".into()],
+        course: vec!["Main".into(), "Baking".into()],
+        cuisine: Some("Italian".into()),
+        diets: vec![Diet::Vegetarian],
+        difficulty: Some(RecipeDifficulty::Medium),
+        ..Default::default()
+    };
+    let res = s
+        .sync(
+            &anna,
+            0,
+            vec![
+                anna.op(flour, item("Flour")),
+                anna.op(meal, OpAction::Create(EntityData::Meal(recipe.clone()))),
+                anna.op(
+                    ing,
+                    OpAction::Create(EntityData::MealIngredient(MealIngredientData {
+                        meal_id: meal,
+                        item_id: flour,
+                        amount: Some(500.0),
+                        unit: Some("g".into()),
+                        note: None,
+                        section: Some("Dough".into()),
+                    })),
+                ),
+            ],
+        )
+        .await;
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+    let snap = s.snapshot(&bob).await;
+    assert_eq!(as_meal(find(&snap, meal).unwrap()), &recipe);
+    let EntityData::MealIngredient(i) = &find(&snap, ing).unwrap().data else {
+        panic!()
+    };
+    assert_eq!(i.section.as_deref(), Some("Dough"));
+
+    // Concurrent edits of different recipe fields both survive; steps are replaced whole.
+    let steps = vec![RecipeStep {
+        text: "Order in.".into(),
+        section: None,
+    }];
+    s.sync(
+        &anna,
+        0,
+        vec![
+            anna.op(meal, OpAction::SetMeal(MealField::Steps(steps.clone()))),
+            anna.op(
+                ing,
+                OpAction::SetMealIngredient(MealIngredientField::Section(None)),
+            ),
+        ],
+    )
+    .await;
+    s.sync(
+        &bob,
+        0,
+        vec![
+            bob.op(meal, OpAction::SetMeal(MealField::CookMinutes(None))),
+            bob.op(
+                meal,
+                OpAction::SetMeal(MealField::Diets(vec![Diet::Vegan, Diet::DairyFree])),
+            ),
+            bob.op(
+                meal,
+                OpAction::SetMeal(MealField::Difficulty(Some(RecipeDifficulty::Hard))),
+            ),
+            bob.op(meal, OpAction::SetMeal(MealField::Tags(vec![]))),
+        ],
+    )
+    .await;
+    let snap = s.snapshot(&anna).await;
+    assert_eq!(
+        as_meal(find(&snap, meal).unwrap()),
+        &MealData {
+            steps,
+            cook_minutes: None,
+            diets: vec![Diet::Vegan, Diet::DairyFree],
+            difficulty: Some(RecipeDifficulty::Hard),
+            tags: vec![],
+            ..recipe
+        }
+    );
+    let EntityData::MealIngredient(i) = &find(&snap, ing).unwrap().data else {
+        panic!()
+    };
+    assert_eq!(i.section, None);
+
+    // Invalid recipe fields are refused.
+    let res = s
+        .sync(
+            &anna,
+            0,
+            vec![
+                anna.op(meal, OpAction::SetMeal(MealField::PrepMinutes(Some(-5)))),
+                anna.op(
+                    meal,
+                    OpAction::SetMeal(MealField::Steps(vec![RecipeStep {
+                        text: " ".into(),
+                        section: None,
+                    }])),
+                ),
+                anna.op(
+                    meal,
+                    OpAction::SetMeal(MealField::Diets(vec![Diet::Vegan, Diet::Vegan])),
+                ),
+            ],
+        )
+        .await;
+    let codes: Vec<_> = res.rejected.iter().map(|r| (r.index, r.code)).collect();
+    assert_eq!(
+        codes,
+        [
+            (0, RejectCode::Validation),
+            (1, RejectCode::Validation),
+            (2, RejectCode::Validation)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn meals_stored_before_recipes_still_decode() {
+    // A meal and ingredient written by a version 2 server: no recipe fields in the stored JSON.
+    let s = TestServer::start().await;
+    let anna = s.create_household("anna").await;
+    let (meal, flour, ing) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let body = serde_json::json!({
+        "since": 0,
+        "ops": [
+            {"entity_id": flour, "hlc": anna.hlc(), "action": {"type": "create", "value": {"type": "item", "value": {"name": "Flour"}}}},
+            {"entity_id": meal, "hlc": anna.hlc(), "action": {"type": "create", "value": {"type": "meal", "value": {"name": "Bread", "default_servings": 1}}}},
+            {"entity_id": ing, "hlc": anna.hlc(), "action": {"type": "create", "value": {"type": "meal_ingredient", "value": {"meal_id": meal, "item_id": flour, "amount": 500.0}}}}
+        ]
+    });
+    let res: SyncResponse = s
+        .post(
+            Some(&anna.token),
+            &format!("/households/{}/sync", anna.household),
+            &body,
+        )
+        .await
+        .unwrap();
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+    // Strip what the server filled in, so the rows look like old ones.
+    for (id, sql) in [
+        (
+            meal,
+            "UPDATE entities SET data = json_remove(data, '$.steps', '$.prep_minutes', \
+             '$.cook_minutes', '$.image_url', '$.tags', '$.course', '$.cuisine', '$.diets', \
+             '$.difficulty') WHERE id = ?",
+        ),
+        (
+            ing,
+            "UPDATE entities SET data = json_remove(data, '$.section') WHERE id = ?",
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(id.to_string())
+            .execute(&s.state.db.write)
+            .await
+            .unwrap();
+    }
+    let raw: String = sqlx::query_scalar("SELECT data FROM entities WHERE id = ?")
+        .bind(meal.to_string())
+        .fetch_one(&s.state.db.write)
+        .await
+        .unwrap();
+    assert!(!raw.contains("steps"), "{raw}");
+
+    let snap = s.snapshot(&anna).await;
+    assert_eq!(
+        as_meal(find(&snap, meal).unwrap()),
+        &MealData {
+            name: "Bread".into(),
+            default_servings: 1,
+            ..Default::default()
+        }
+    );
+    // And recipe fields can be added to an old meal.
+    let res = s
+        .sync(
+            &anna,
+            0,
+            vec![anna.op(meal, OpAction::SetMeal(MealField::PrepMinutes(Some(90))))],
+        )
+        .await;
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+    let snap = s.snapshot(&anna).await;
+    assert_eq!(as_meal(find(&snap, meal).unwrap()).prep_minutes, Some(90));
 }
 
 fn expense(paid_by: Uuid, split_among: Vec<Uuid>, amount_minor: i64) -> ExpenseData {

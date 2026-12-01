@@ -4,9 +4,9 @@ import { ErrorCode, type ErrorBody, type ServerInfo } from './tasky-api';
  * API versions (docs/API.md, "Versions"). The server constants live in `server/crates/tasky-api`
  * (`API_VERSION`, `MIN_CLIENT_API_VERSION`); the Android app's are in `ApiVersions`.
  */
-export const API_VERSION = 2;
-/** Oldest server protocol this client can work with. */
-export const MIN_SERVER_API_VERSION = 2;
+export const API_VERSION = 3;
+/** Oldest server protocol this client can work with (3: recipe fields on meals). */
+export const MIN_SERVER_API_VERSION = 3;
 export const API_VERSION_HEADER = 'x-tasky-api-version';
 const SERVER_HEADER = 'x-tasky-server-api-version';
 const MIN_CLIENT_HEADER = 'x-tasky-min-client-api-version';

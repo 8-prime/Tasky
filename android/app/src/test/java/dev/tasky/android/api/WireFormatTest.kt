@@ -3,6 +3,7 @@ package dev.tasky.android.api
 import dev.tasky.api.CategoryData
 import dev.tasky.api.ContributionData
 import dev.tasky.api.ContributionField
+import dev.tasky.api.Diet
 import dev.tasky.api.Entity
 import dev.tasky.api.EntityData
 import dev.tasky.api.EntityKind
@@ -12,11 +13,16 @@ import dev.tasky.api.ItemData
 import dev.tasky.api.ItemField
 import dev.tasky.api.LiveEvent
 import dev.tasky.api.LiveEventKind
+import dev.tasky.api.MealData
+import dev.tasky.api.MealField
+import dev.tasky.api.MealIngredientField
 import dev.tasky.api.MealSlot
 import dev.tasky.api.Op
 import dev.tasky.api.OpAction
 import dev.tasky.api.PlanEntryData
 import dev.tasky.api.PlanEntryField
+import dev.tasky.api.RecipeDifficulty
+import dev.tasky.api.RecipeStep
 import dev.tasky.api.RejectCode
 import dev.tasky.api.StoreData
 import dev.tasky.api.StoreField
@@ -119,6 +125,35 @@ class WireFormatTest {
                 EntityData.PlanEntry(PlanEntryData(date = "2026-11-09", slot = MealSlot.Lunch, free_text = "Leftovers")),
             ),
         )
+    }
+
+    @Test
+    fun recipeShapes() {
+        assertEquals(
+            json("""{"type":"set_meal","value":{"type":"steps","value":[{"text":"Boil"},{"text":"Stir","section":"Sauce"}]}}"""),
+            encode<OpAction>(OpAction.SetMeal(MealField.Steps(listOf(RecipeStep("Boil", null), RecipeStep("Stir", "Sauce"))))),
+        )
+        assertEquals(
+            json("""{"type":"set_meal","value":{"type":"diets","value":["gluten_free","dairy_free"]}}"""),
+            encode<OpAction>(OpAction.SetMeal(MealField.Diets(listOf(Diet.GlutenFree, Diet.DairyFree)))),
+        )
+        assertEquals(
+            json("""{"type":"set_meal","value":{"type":"difficulty","value":"hard"}}"""),
+            encode<OpAction>(OpAction.SetMeal(MealField.Difficulty(RecipeDifficulty.Hard))),
+        )
+        assertEquals(
+            json("""{"type":"set_meal","value":{"type":"prep_minutes","value":null}}"""),
+            encode<OpAction>(OpAction.SetMeal(MealField.PrepMinutes(null))),
+        )
+        assertEquals(
+            json("""{"type":"set_meal_ingredient","value":{"type":"section","value":"Dough"}}"""),
+            encode<OpAction>(OpAction.SetMealIngredient(MealIngredientField.Section("Dough"))),
+        )
+        // A meal from before recipes decodes with everything empty.
+        val old = TaskyJson.decodeFromString(EntityData.serializer(), """{"type":"meal","value":{"name":"Bread","default_servings":1}}""")
+        assertEquals(EntityData.Meal(MealData(name = "Bread", default_servings = 1)), old)
+        // A meal without a recipe encodes as before.
+        assertEquals(json("""{"type":"meal","value":{"name":"Bread","default_servings":1}}"""), encode(old))
     }
 
     @Test

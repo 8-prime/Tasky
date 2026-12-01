@@ -86,6 +86,20 @@ data class MealRow(
     val defaultServings: Int,
     val notes: String?,
     val url: String?,
+    /** Recipe steps as `RecipeStep` JSON array. */
+    @ColumnInfo(defaultValue = "[]") val steps: String = "[]",
+    val prepMinutes: Int? = null,
+    val cookMinutes: Int? = null,
+    val imageUrl: String? = null,
+    /** Free-form tags as a JSON string array (tags may contain commas). */
+    @ColumnInfo(defaultValue = "[]") val tags: String = "[]",
+    /** Courses as a JSON string array. */
+    @ColumnInfo(defaultValue = "[]") val course: String = "[]",
+    val cuisine: String? = null,
+    /** Diet codes (`vegetarian`, …) as a JSON string array. */
+    @ColumnInfo(defaultValue = "[]") val diets: String = "[]",
+    /** `easy` / `medium` / `hard` */
+    val difficulty: String? = null,
 )
 
 @Entity(tableName = "meal_ingredients", indices = [Index("mealId"), Index("itemId")])
@@ -96,6 +110,8 @@ data class MealIngredientRow(
     val amount: Double?,
     val unit: String?,
     val note: String?,
+    /** Ingredient group, e.g. "Dough". */
+    val section: String? = null,
 )
 
 @Entity(tableName = "plan_entries", indices = [Index("date")])
