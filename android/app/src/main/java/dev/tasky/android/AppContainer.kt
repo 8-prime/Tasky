@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dev.tasky.android.api.ApiClient
 import dev.tasky.android.api.VersionGate
+import dev.tasky.android.cooking.CookingTimers
 import dev.tasky.android.data.AccountRepository
 import dev.tasky.android.data.KeystoreSecretBox
 import dev.tasky.android.data.SessionStore
@@ -60,6 +61,9 @@ class AppContainer(private val context: Context) {
     val coordinator = SyncCoordinator(scope, syncEngine) { SyncWorker.enqueue(context) }
 
     val repository = TaskyRepository(store, hlc) { coordinator.onLocalEdit() }
+
+    /** Kitchen timers of cooking mode (local only, never synced). */
+    val timers = CookingTimers(context)
 
     /** Undo for destructive edits, shown as a snackbar by the main scaffold. */
     val undo = UndoController(repository)

@@ -54,6 +54,8 @@ import dev.tasky.android.ui.list.ShoppingListScreen
 import dev.tasky.android.ui.list.ShoppingListViewModel
 import dev.tasky.android.ui.meals.MealEditScreen
 import dev.tasky.android.ui.meals.MealEditViewModel
+import dev.tasky.android.ui.cooking.CookingScreen
+import dev.tasky.android.ui.cooking.CookingViewModel
 import dev.tasky.android.ui.meals.MealPageScreen
 import dev.tasky.android.ui.meals.MealPageViewModel
 import dev.tasky.android.ui.meals.MealsScreen
@@ -77,6 +79,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class MealEditRoute(val mealId: String? = null)
 /** A meal's page; from the planner with the entry, so it starts at the planned servings. */
 @Serializable data class MealRoute(val mealId: String, val planEntryId: String? = null)
+/** Cooking mode for a meal at the servings chosen on its page. */
+@Serializable data class CookRoute(val mealId: String, val planEntryId: String? = null, val servings: Int = 0)
 @Serializable object StoresRoute
 @Serializable data class StoreEditRoute(val storeId: String)
 
@@ -99,6 +103,14 @@ fun MainScaffold(container: AppContainer) {
     val destination = backStack?.destination
     val onTab = tabs.any { tab -> destination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true }
 
+    // A timer notification was tapped: back to cooking mode for its meal.
+    LaunchedEffect(Unit) {
+        container.timers.openRequests.collect { ref ->
+            if (ref == null) return@collect
+            container.timers.openRequests.value = null
+            nav.navigate(CookRoute(ref.mealId, ref.planEntryId, ref.servings)) { launchSingleTop = true }
+        }
+    }
     // Ops the server refused (e.g. invalid input that slipped through): tell the user.
     LaunchedEffect(Unit) {
         container.syncEngine.rejections.collect { snackbar.showSnackbar(resources.getString(R.string.error_rejected, it.message)) }
@@ -180,8 +192,14 @@ fun MainScaffold(container: AppContainer) {
                     viewModel { MealPageViewModel(container.repository, route.mealId, route.planEntryId, container.undo) },
                     onBack = { nav.popBackStack() },
                     onEdit = { nav.navigate(MealEditRoute(route.mealId)) },
-                    // TODO(cooking mode): open the step-by-step cooking screen; the button stays hidden until then.
-                    onCook = null,
+                    onCook = { servings -> nav.navigate(CookRoute(route.mealId, route.planEntryId, servings)) },
+                )
+            }
+            composable<CookRoute> { entry ->
+                val route = entry.toRoute<CookRoute>()
+                CookingScreen(
+                    viewModel { CookingViewModel(container.repository, container.timers, route.mealId, route.planEntryId, route.servings) },
+                    onClose = { nav.popBackStack() },
                 )
             }
             composable<MealEditRoute> { entry ->

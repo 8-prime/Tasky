@@ -78,11 +78,11 @@ private sealed interface PageDialog {
 
 /**
  * A meal's page: photo, facts, ingredients scaled to the chosen servings, steps and notes.
- * [onCook] opens cooking mode; the button is hidden while it's null.
+ * [onCook] opens cooking mode at the chosen servings; the button shows when the meal has steps.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun MealPageScreen(vm: MealPageViewModel, onBack: () -> Unit, onEdit: () -> Unit, onCook: (() -> Unit)? = null) {
+fun MealPageScreen(vm: MealPageViewModel, onBack: () -> Unit, onEdit: () -> Unit, onCook: ((servings: Int) -> Unit)? = null) {
     val s by vm.state.collectAsState()
     var dialog by remember { mutableStateOf<PageDialog?>(null) }
     val scope = rememberCoroutineScope()
@@ -136,8 +136,8 @@ fun MealPageScreen(vm: MealPageViewModel, onBack: () -> Unit, onEdit: () -> Unit
                     }
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (onCook != null) {
-                            Button(onClick = onCook) {
+                        if (onCook != null && meal.stepList.isNotEmpty()) {
+                            Button(onClick = { onCook(s.servings) }) {
                                 Icon(Icons.Filled.RestaurantMenu, null, Modifier.size(18.dp))
                                 Text(stringResource(R.string.page_cook_action), Modifier.padding(start = 8.dp))
                             }
