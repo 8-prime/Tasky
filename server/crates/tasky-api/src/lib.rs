@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 use uuid::Uuid;
 
+pub mod rest;
+
 /// Unix epoch milliseconds. (Mapped to `Long` in Kotlin.)
 pub type Millis = i64;
 /// Monotonic per-household change sequence number. (Mapped to `Long` in Kotlin.)

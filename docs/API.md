@@ -45,7 +45,9 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
   and `GET /openapi.json`), so an old app learns it must update instead of failing to read data.
 - **Scripts and LLM tools** don't speak the sync protocol's versions and needn't send the header: on requests
   with an API token (`Bearer tsk_a_…`) a missing header counts as the current version. App sessions
-  (`tsk_s_…`) keep the rule above, so apps behave exactly as before. A header that is sent is always checked.
+  (`tsk_s_…`) keep the rule above, so apps behave exactly as before. The same goes for requests to the
+  [REST API](#rest-api-for-scripts-and-llms) (`/households/{hid}/meals` etc.), whatever token they carry,
+  since apps don't use it. A header that is sent is always checked.
 - **Server → app:** every `/api/v1` response carries `X-Tasky-Server-Api-Version` and
   `X-Tasky-Min-Client-Api-Version`; `ServerInfo` has the same as `api_version` and `min_client_api_version`
   (missing on servers before version 2, which means 1).
@@ -82,6 +84,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | `POST /households/{hid}/invites` | member | (empty body) → `InviteResponse` |
 | `POST /households/{hid}/sync` | member | `SyncRequest` → `SyncResponse` |
 | `GET /households/{hid}/live` | member | WebSocket upgrade, streams `LiveEvent` |
+| `/households/{hid}/meals`, `/items`, `/categories`, `/lists`, `/plan` | member | [REST API for scripts and LLMs](#rest-api-for-scripts-and-llms) |
 
 Every member can edit everything in their household. There are no per-entity permissions.
 "device" means a signed-in app session: API tokens get `403 forbidden` there, and on `PATCH /me`,
@@ -255,6 +258,75 @@ The server only stores entries; balances are derived from them. Every client mus
 - **Spending** for a period: the sum of `amount_minor` of non-settlement entries in it, per currency.
 - **Editing a settlement's people:** the server validates after every op, so swapping payer and recipient can't be done field by field (the intermediate state pays someone back to themselves). Delete the entry and create a new one instead.
 - **Compatibility:** apps from before expenses can't decode `expense` entities. Update all phones together with the server.
+
+## REST API for scripts and LLMs
+
+A small JSON API over the household data, for scripts and LLM tools that shouldn't have to speak the sync
+protocol. It lives under `/api/v1/households/{hid}/…`; every route is in the OpenAPI spec
+(`GET /api/v1/openapi.json`) with examples. Use an [API token](#api-tokens); no version header needed.
+
+- **Reads** are plain views: IDs and fields, no HLCs; deleted entities are left out.
+- **Writes** become normal synced changes: the server stamps them with its own HLCs (newer than the entity's
+  existing clocks, so they win over earlier edits), applies them with the same validation and item
+  deduplication as sync, and signals `changed` on the live channel, so phones update at once. One request is
+  one transaction: if any part is invalid, nothing is applied and the answer says which part.
+- **Items by name.** Wherever an item is named (`item_name`), it's matched against the catalog ignoring case
+  and extra spaces (`" spaghetti "` = `Spaghetti`) and created if missing. Like the app, a unit or category
+  given with an existing item only fills in what the item doesn't have yet.
+- Errors use the usual `{"error", "message"}` body: `400 bad_request` (malformed JSON), `400 validation`,
+  `403 read_only_token`, `404 not_found` (also for households you're not a member of).
+
+| Method & path (under `/households/{hid}`) | Request → Response |
+|---|---|
+| `GET /meals` | → `[Meal]`, sorted by name, ingredients inline |
+| `POST /meals` | `NewMeal` or `[NewMeal]` (≤200, all or nothing) → 201 `Meal` or `[Meal]` |
+| `GET /meals/{id}` | → `Meal` |
+| `PATCH /meals/{id}` | `MealUpdate` → `Meal`. Only fields sent change; `null` clears `notes`/`url`. `ingredients` replaces the list: kept items keep their ingredient (updated in place), missing ones are deleted, new ones added. |
+| `DELETE /meals/{id}` | → 204. Deletes its ingredients; plan entries that used it keep its name as `free_text`. |
+| `GET /items` | → `[Item]` (`id`, `name`, `default_unit`, `category_id`) |
+| `POST /items` | `{name, default_unit?, category_id?}` → 201 new `Item`, or 200 with the existing one |
+| `GET /categories` | → `[Category]` (`id`, `name`, `key`), built-in order first |
+| `GET /lists` | → `[{id, name, kind}]` |
+| `GET /lists/{id}` | → list with `entries` (checklist), `contributions` (grocery, not cleared) or `body` (note) |
+| `POST /lists/{id}/entries` | grocery: `{item_name, amount?, unit?, note?}` adds a contribution; checklist: `{text}` adds an unchecked entry; note: `{text}` appends a line → 201 with the list |
+| `GET /plan?from=YYYY-MM-DD&to=YYYY-MM-DD` | → `[PlanEntry]` in the range (inclusive, ≤366 days), by date and slot |
+| `POST /plan` | `{date, slot, meal_id?, free_text?, servings?, owner_user_id?, note?}` → 201 `PlanEntry` |
+| `DELETE /plan/{id}` | → 204. Also removes its contributions that aren't checked off. |
+
+A `Meal` is `{id, name, default_servings, notes, url, ingredients: [{id, item_id, item_name, amount, unit, note}]}`.
+`POST /plan` doesn't add the meal's ingredients to the grocery list; that's left to the app (or add them with
+`POST /lists/{id}/entries`).
+
+```sh
+API=https://tasky.example.com/api/v1
+# 1. Create a token once, from a signed-in session (see "API tokens").
+TOKEN=$(curl -s $API/tokens -H 'X-Tasky-Api-Version: 2' -H "Authorization: Bearer $SESSION" \
+  -H 'Content-Type: application/json' -d '{"name": "Recipe importer"}' | jq -r .token)
+AUTH="Authorization: Bearer $TOKEN"
+HH=$(curl -s $API/me -H "$AUTH" | jq -r '.households[0].id')
+
+# 2. Seed recipes (one object or an array).
+curl -s $API/households/$HH/meals -H "$AUTH" -H 'Content-Type: application/json' -d '[
+  {"name": "Spaghetti carbonara", "default_servings": 2, "notes": "Mix eggs and cheese off the heat.",
+   "ingredients": [{"item_name": "Spaghetti", "amount": 200, "unit": "g"},
+                   {"item_name": "Guanciale", "amount": 100, "unit": "g"},
+                   {"item_name": "Eggs", "amount": 2, "unit": "pcs"}]},
+  {"name": "Omelette", "default_servings": 1,
+   "ingredients": [{"item_name": "eggs", "amount": 3, "unit": "pcs"}]}
+]'
+
+# 3. Change a recipe: replace its ingredients.
+curl -s -X PATCH $API/households/$HH/meals/$MEAL -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"default_servings": 4, "ingredients": [{"item_name": "Spaghetti", "amount": 400, "unit": "g"}]}'
+
+# 4. Plan it, and put something on the grocery list.
+curl -s $API/households/$HH/plan -H "$AUTH" -H 'Content-Type: application/json' \
+  -d "{\"date\": \"2026-12-07\", \"slot\": \"dinner\", \"meal_id\": \"$MEAL\"}"
+curl -s "$API/households/$HH/plan?from=2026-12-07&to=2026-12-13" -H "$AUTH"
+LIST=$(curl -s $API/households/$HH/lists -H "$AUTH" | jq -r '.[] | select(.kind == "grocery") | .id' | head -1)
+curl -s $API/households/$HH/lists/$LIST/entries -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"item_name": "Milk", "amount": 1, "unit": "l"}'
+```
 
 ## Sync protocol
 
