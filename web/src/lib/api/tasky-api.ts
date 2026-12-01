@@ -149,6 +149,22 @@ export enum ErrorCode {
 	Internal = "internal",
 	/** A read-only API token tried to change something (HTTP 403). */
 	ReadOnlyToken = "read_only_token",
+	/** Recipe import: the URL isn't a valid `http`/`https` URL, or carries credentials (HTTP 400). */
+	InvalidUrl = "invalid_url",
+	/**
+	 * Recipe import: the URL (or a redirect) points to a local, private or otherwise
+	 * non-public address, which the server refuses to fetch (HTTP 400).
+	 */
+	BlockedAddress = "blocked_address",
+	/**
+	 * Recipe import: the page couldn't be fetched (DNS, connection, timeout, error status,
+	 * too many redirects) (HTTP 502).
+	 */
+	FetchFailed = "fetch_failed",
+	/** Recipe import: the page is larger than the server reads (HTTP 502). */
+	TooLarge = "too_large",
+	/** Recipe import: the URL doesn't point to an HTML page (HTTP 422). */
+	NotHtml = "not_html",
 }
 
 /** Body of every non-2xx response. */
@@ -212,6 +228,29 @@ export interface Member {
 export interface HouseholdDetails {
 	household: Household;
 	members: Member[];
+}
+
+/**
+ * One ingredient line of an imported recipe, split into amount, unit and name. Matching the
+ * name to an item of the household is left to the client.
+ */
+export interface IngredientDraft {
+	/** The line as written on the page (HTML removed, spaces collapsed). */
+	raw: string;
+	/** For a range (`2-3`), the upper bound. */
+	amount?: number;
+	/**
+	 * A recommended unit code (`g`, `kg`, `ml`, `l`, `tsp`, `tbsp`, `pcs`) where the page's
+	 * unit maps to one, otherwise a short English unit (`cup`, `pinch`, `can`, `clove`…).
+	 * Null when the line has no unit (e.g. "2 eggs").
+	 */
+	unit?: string;
+	/** What to buy, e.g. "onion". The whole line if it couldn't be split. */
+	name: string;
+	/** Text after a comma or in parentheses, e.g. "finely chopped". */
+	note?: string;
+	/** Ingredient group from a heading line like "For the sauce:". */
+	section?: string;
 }
 
 /** `POST /api/v1/households/{household_id}/invites` */
@@ -423,6 +462,12 @@ export interface Op {
 	action: OpAction;
 }
 
+/** `POST /api/v1/recipes/parse`: the page to read a recipe from. */
+export interface ParseRecipeRequest {
+	/** `http` or `https` URL of a recipe page. */
+	url: string;
+}
+
 export enum MealSlot {
 	Breakfast = "breakfast",
 	Lunch = "lunch",
@@ -443,6 +488,41 @@ export interface PlanEntryData {
 	/** Servings to cook. Defaults to the household size (household meals) or 1 (personal). */
 	servings?: number;
 	note?: string;
+}
+
+/**
+ * A recipe read from a web page, for the user to review. Nothing is saved: the client shows
+ * it, lets the user fix it and match ingredients to items, then saves a meal as usual
+ * (sync, or `POST /households/{household_id}/meals`).
+ */
+export interface RecipeDraft {
+	/**
+	 * True if the page had a schema.org `Recipe` (JSON-LD). If false, only `name`,
+	 * `image_url` and `source_url` are filled in (from the page title and preview image).
+	 */
+	recipe_found: boolean;
+	/** The page's address after redirects, or its canonical URL. Save it as the meal's `url`. */
+	source_url: string;
+	/** Recipe name. Empty if the page has no usable title. */
+	name: string;
+	/** Servings the ingredient amounts are for (`recipeYield`). Save as `default_servings`. */
+	servings?: number;
+	prep_minutes?: number;
+	/**
+	 * Cooking time. Falls back to the total time minus the prep time when the page only has
+	 * a total time.
+	 */
+	cook_minutes?: number;
+	image_url?: string;
+	/** From `keywords`: trimmed, deduplicated, at most 10. */
+	tags: string[];
+	course: string[];
+	cuisine?: string;
+	diets: Diet[];
+	/** Not part of schema.org, so always null for now. */
+	difficulty?: RecipeDifficulty;
+	steps: RecipeStep[];
+	ingredients: IngredientDraft[];
 }
 
 export enum RejectCode {
