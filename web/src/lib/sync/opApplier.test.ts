@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EntityKind, ExpenseKind, ListKind, type EntityData, type Op, type OpAction } from '../api/tasky-api';
+import { Diet, EntityKind, ExpenseKind, ListKind, RecipeDifficulty, type EntityData, type Op, type OpAction } from '../api/tasky-api';
 import { Hlc } from './hlc';
 import { applyOp, materialize, normalizeName, remapItem } from './opApplier';
 
@@ -60,6 +60,49 @@ describe('OpApplier', () => {
     expect(unchecked?.type === 'contribution' && unchecked.value.purchased_by).toBeUndefined();
     const created = applyOp(undefined, { type: 'create', value: contribution(true) }, 'me');
     expect(created?.type === 'contribution' && created.value.purchased_by).toBe('me');
+  });
+
+  it('applies recipe fields and keeps them through other edits', () => {
+    const meal: EntityData = {
+      type: 'meal',
+      value: {
+        name: 'Pizza',
+        default_servings: 4,
+        steps: [{ text: 'Knead', section: 'Dough' }, { text: 'Bake' }],
+        prep_minutes: 30,
+        tags: ['weekend'],
+        course: ['Main'],
+        diets: [Diet.Vegetarian],
+        difficulty: RecipeDifficulty.Medium,
+      },
+    };
+    const ops = [
+      op('m', { type: 'create', value: meal }),
+      op('m', { type: 'set_meal', value: { type: 'name', value: 'Pizza margherita' } }),
+      op('m', { type: 'set_meal', value: { type: 'steps', value: [{ text: 'Order in' }] } }),
+      op('m', { type: 'set_meal', value: { type: 'cook_minutes', value: 12 } }),
+      op('m', { type: 'set_meal', value: { type: 'difficulty', value: undefined } }),
+      op('m', { type: 'set_meal', value: { type: 'diets', value: [Diet.Vegan, Diet.GlutenFree] } }),
+    ];
+    expect(materialize(undefined, ops, 'me')).toEqual({
+      type: 'meal',
+      value: {
+        name: 'Pizza margherita',
+        default_servings: 4,
+        steps: [{ text: 'Order in' }],
+        prep_minutes: 30,
+        cook_minutes: 12,
+        tags: ['weekend'],
+        course: ['Main'],
+        diets: [Diet.Vegan, Diet.GlutenFree],
+        difficulty: undefined,
+      },
+    });
+    const ingredient: EntityData = { type: 'meal_ingredient', value: { meal_id: 'M', item_id: 'I', section: 'Dough' } };
+    expect(applyOp(ingredient, { type: 'set_meal_ingredient', value: { type: 'amount', value: 500 } }, 'me')).toEqual({
+      type: 'meal_ingredient',
+      value: { meal_id: 'M', item_id: 'I', amount: 500, section: 'Dough' },
+    });
   });
 
   it('rewrites item references when items are merged', () => {

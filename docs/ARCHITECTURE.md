@@ -11,7 +11,7 @@ Tasky is a shared weekly meal planner and shopping list for a household. It has 
 | Creating a household | Needs a token from the server log: random and single-use (rotated after each use), or fixed via `TASKY_SETUP_TOKEN`. |
 | Joining | Invite codes created by any member: `XXXX-XXXX`, valid for 48h, single-use. |
 | Meal plan | Per day and slot (breakfast/lunch/dinner). Each entry is for one person or for the whole household. Weeks start on Monday. |
-| Meals | A household catalog of known meals with optional ingredients (item + amount + unit). Recipes come later. |
+| Meals | A household catalog of known meals with optional ingredients (item + amount + unit, optionally grouped in sections) and an optional recipe: steps with section headings, prep/cook time, an image link, tags, course, cuisine, diets and difficulty. Images are links only; the server stores no files. |
 | Lists | Shared lists of three kinds: grocery ("Groceries" by default), checklist and text note. A line is an item, and its amount is the sum of its contributions, so amounts from different meals add up. Personal meals feed the shared list too. |
 | Adding to the list | Explicit: per plan entry or for a whole week, and the user can untick what they already have. No pantry tracking; people check off what they already have at home. |
 | Expenses | A shared expense book: who paid, and which members share the cost (equally). "Whole household" is the member list at the time. Balances per currency are computed on the client with integer cents; repayments are recorded as settlements. Receipt scanning and per-item splits come later. |

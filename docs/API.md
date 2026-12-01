@@ -39,6 +39,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 |---|---|
 | 1 | First release. |
 | 2 | Categories and stores; version headers and `client_outdated`. |
+| 3 | Recipes: steps, prep/cook times, image, tags, course, cuisine, diets, difficulty on `meal`; `section` on `meal_ingredient`. Apps before 3 can't decode the new field changes, so the server refuses them. |
 
 - **App → server:** every request carries `X-Tasky-Api-Version`. A missing header counts as version 1.
   Requests below the server's `MIN_CLIENT_API_VERSION` get `426 client_outdated` (except `GET /server-info`
@@ -111,10 +112,10 @@ API tokens let a script or an LLM tool read and change household data as you, wi
 ```sh
 # Sign in once to get a session token, then create an API token with it.
 SESSION=$(curl -s https://tasky.example.com/api/v1/auth/login \
-  -H 'X-Tasky-Api-Version: 2' -H 'Content-Type: application/json' \
+  -H 'X-Tasky-Api-Version: 3' -H 'Content-Type: application/json' \
   -d '{"username": "anna", "password": "…", "device_name": "laptop"}' | jq -r .session_token)
 TOKEN=$(curl -s https://tasky.example.com/api/v1/tokens \
-  -H 'X-Tasky-Api-Version: 2' -H "Authorization: Bearer $SESSION" -H 'Content-Type: application/json' \
+  -H 'X-Tasky-Api-Version: 3' -H "Authorization: Bearer $SESSION" -H 'Content-Type: application/json' \
   -d '{"name": "Recipe importer"}' | jq -r .token)
 curl -s https://tasky.example.com/api/v1/me -H "Authorization: Bearer $TOKEN"
 ```
@@ -153,8 +154,8 @@ The same is available without the app on the HTML page `GET/POST /delete-account
 | `list` | `name`, `kind?` (`grocery`/`checklist`/`note`), `body?` | Every new household gets a "Groceries" grocery list. A missing `kind` means `grocery`. The kind is set on create and can't be changed. `body` is the text of a `note`. |
 | `list_entry` | `list_id`, `text`, `checked`, `checked_by?` | One line of a `checklist` list. `checked_by` is set by the server. |
 | `contribution` | `list_id`, `item_id`, `amount?`, `unit?`, `plan_entry_id?`, `note?`, `purchased`, `purchased_by?`, `archived` | One reason an item is on a list. |
-| `meal` | `name`, `default_servings`, `notes?`, `url?` | Known-meals catalog. Recipes are out of scope for now. |
-| `meal_ingredient` | `meal_id`, `item_id`, `amount?`, `unit?`, `note?` | Ingredients of a meal. |
+| `meal` | `name`, `default_servings`, `notes?`, `url?`, `steps`, `prep_minutes?`, `cook_minutes?`, `image_url?`, `tags`, `course`, `cuisine?`, `diets`, `difficulty?` | Known-meals catalog, optionally with a recipe. `steps` is a list of `{text, section?}` (`section` is a heading like "For the sauce"), replaced as a whole when edited. `course` (schema.org `recipeCategory`) and `cuisine` (`recipeCuisine`) are free text; suggested courses are Main, Side, Dessert, Breakfast, Soup, Salad, Snack, Baking, Drink. `diets` is a list of `vegetarian`/`vegan`/`pescatarian`/`gluten_free`/`dairy_free`; `difficulty` is `easy`/`medium`/`hard`. `image_url` is only a link: the server stores no images. The lists default to empty, so meals from before API version 3 read as meals without a recipe. |
+| `meal_ingredient` | `meal_id`, `item_id`, `amount?`, `unit?`, `note?`, `section?` | Ingredients of a meal. `section` groups them ("Dough"). |
 | `plan_entry` | `date` (`YYYY-MM-DD`), `slot` (`breakfast`/`lunch`/`dinner`), `owner_user_id?`, `meal_id?`, `free_text?`, `servings?`, `note?` | `owner_user_id = null` means a household meal. Needs `meal_id` or `free_text`. |
 | `expense` | `description`, `amount_minor`, `currency`, `date`, `paid_by`, `split_among`, `category?`, `note?`, `kind?` (`expense`/`settlement`) | One entry of the expense book. Money is an integer in the currency's minor unit (cents). A missing `kind` means `expense`; it's set on create and can't be changed. |
 
@@ -165,7 +166,8 @@ Validation limits:
 - **Store:** `name` 1–200 characters, not blank; `category_order` ≤500 category IDs without duplicates.
 - **Unit:** ≤32 characters.
 - **Notes:** ≤1000 characters (meal notes ≤10000).
-- **URL:** ≤2000 characters.
+- **URL:** ≤2000 characters (also `image_url`).
+- **Recipes:** ≤200 `steps`, each `text` 1–5000 characters and not blank, `section` ≤200; `prep_minutes` / `cook_minutes` 0–100000; `tags` and `course` ≤50 entries of 1–64 characters, not blank; `cuisine` ≤64; `diets` without duplicates. Ingredient `section` ≤200.
 - **free_text:** ≤200 characters.
 - **Amount:** finite, 0 to 1e9.
 - **Servings:** 1–1000.
@@ -281,7 +283,7 @@ protocol. It lives under `/api/v1/households/{hid}/…`; every route is in the O
 | `GET /meals` | → `[Meal]`, sorted by name, ingredients inline |
 | `POST /meals` | `NewMeal` or `[NewMeal]` (≤200, all or nothing) → 201 `Meal` or `[Meal]` |
 | `GET /meals/{id}` | → `Meal` |
-| `PATCH /meals/{id}` | `MealUpdate` → `Meal`. Only fields sent change; `null` clears `notes`/`url`. `ingredients` replaces the list: kept items keep their ingredient (updated in place), missing ones are deleted, new ones added. |
+| `PATCH /meals/{id}` | `MealUpdate` → `Meal`. Only fields sent change; `null` clears an optional field (`notes`, `url`, `prep_minutes`, `cook_minutes`, `image_url`, `cuisine`, `difficulty`), and lists (`steps`, `tags`, `course`, `diets`) are replaced whole (`[]` empties one). `ingredients` replaces the list: kept items keep their ingredient (updated in place), missing ones are deleted, new ones added. |
 | `DELETE /meals/{id}` | → 204. Deletes its ingredients; plan entries that used it keep its name as `free_text`. |
 | `GET /items` | → `[Item]` (`id`, `name`, `default_unit`, `category_id`) |
 | `POST /items` | `{name, default_unit?, category_id?}` → 201 new `Item`, or 200 with the existing one |
@@ -293,14 +295,16 @@ protocol. It lives under `/api/v1/households/{hid}/…`; every route is in the O
 | `POST /plan` | `{date, slot, meal_id?, free_text?, servings?, owner_user_id?, note?}` → 201 `PlanEntry` |
 | `DELETE /plan/{id}` | → 204. Also removes its contributions that aren't checked off. |
 
-A `Meal` is `{id, name, default_servings, notes, url, ingredients: [{id, item_id, item_name, amount, unit, note}]}`.
+A `Meal` is `{id, name, default_servings, notes, url, steps, prep_minutes, cook_minutes, image_url, tags, course,
+cuisine, diets, difficulty, ingredients: [{id, item_id, item_name, amount, unit, note, section}]}`. When writing,
+text is trimmed, blank and repeated tags/courses are dropped, and repeated diets are merged.
 `POST /plan` doesn't add the meal's ingredients to the grocery list; that's left to the app (or add them with
 `POST /lists/{id}/entries`).
 
 ```sh
 API=https://tasky.example.com/api/v1
 # 1. Create a token once, from a signed-in session (see "API tokens").
-TOKEN=$(curl -s $API/tokens -H 'X-Tasky-Api-Version: 2' -H "Authorization: Bearer $SESSION" \
+TOKEN=$(curl -s $API/tokens -H 'X-Tasky-Api-Version: 3' -H "Authorization: Bearer $SESSION" \
   -H 'Content-Type: application/json' -d '{"name": "Recipe importer"}' | jq -r .token)
 AUTH="Authorization: Bearer $TOKEN"
 HH=$(curl -s $API/me -H "$AUTH" | jq -r '.households[0].id')
@@ -327,6 +331,49 @@ LIST=$(curl -s $API/households/$HH/lists -H "$AUTH" | jq -r '.[] | select(.kind 
 curl -s $API/households/$HH/lists/$LIST/entries -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"item_name": "Milk", "amount": 1, "unit": "l"}'
 ```
+
+### Seeding a complete recipe
+
+One `POST /meals` call carries a whole recipe: steps with section headings, times, classification and grouped
+ingredients. This is the shape to ask an LLM for when it turns a recipe page or a photo into Tasky data
+(the OpenAPI spec has the same as the `NewMeal` example).
+
+```sh
+curl -s $API/households/$HH/meals -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "name": "Lasagne al forno",
+  "default_servings": 6,
+  "url": "https://example.com/lasagne",
+  "image_url": "https://example.com/lasagne.jpg",
+  "notes": "Tastes even better the next day.",
+  "prep_minutes": 45,
+  "cook_minutes": 120,
+  "course": ["Main"],
+  "cuisine": "Italian",
+  "diets": [],
+  "difficulty": "medium",
+  "tags": ["meal prep", "freezes well"],
+  "steps": [
+    {"text": "Brown the minced beef with onion, carrot and celery.", "section": "Ragù"},
+    {"text": "Add the tomatoes and simmer for 90 minutes.", "section": "Ragù"},
+    {"text": "Melt the butter, stir in the flour, then whisk in the milk until thick.", "section": "Béchamel"},
+    {"text": "Layer pasta sheets, ragù and béchamel; finish with parmesan.", "section": "Assembly"},
+    {"text": "Bake at 180 °C for 30 minutes and rest for 10 before cutting.", "section": "Assembly"}
+  ],
+  "ingredients": [
+    {"item_name": "Minced beef", "amount": 500, "unit": "g", "section": "Ragù"},
+    {"item_name": "Onion", "amount": 1, "unit": "pcs", "section": "Ragù"},
+    {"item_name": "Chopped tomatoes", "amount": 800, "unit": "g", "section": "Ragù"},
+    {"item_name": "Butter", "amount": 50, "unit": "g", "section": "Béchamel"},
+    {"item_name": "Flour", "amount": 50, "unit": "g", "section": "Béchamel"},
+    {"item_name": "Milk", "amount": 750, "unit": "ml", "section": "Béchamel"},
+    {"item_name": "Lasagne sheets", "amount": 250, "unit": "g", "section": "Assembly"},
+    {"item_name": "Parmesan", "amount": 60, "unit": "g", "note": "grated", "section": "Assembly"}
+  ]
+}'
+```
+
+Every recipe field is optional: a meal can start as just a name and gain steps later with
+`PATCH /meals/{id}` (e.g. `{"steps": [...], "cook_minutes": 40}`). Steps without a `section` belong to no heading.
 
 ## Sync protocol
 
@@ -444,7 +491,7 @@ Text frames containing `LiveEvent`:
 The server pings every 30 seconds. Client messages are ignored.
 
 **Browsers** can't set headers on a WebSocket. They offer the version and token as subprotocols instead:
-`new WebSocket(url, ["tasky", "tasky.v2", "tasky.bearer.<session_token>"])`. The server turns `tasky.v<N>` into
+`new WebSocket(url, ["tasky", "tasky.v3", "tasky.bearer.<session_token>"])`. The server turns `tasky.v<N>` into
 `X-Tasky-Api-Version` and `tasky.bearer.<token>` into `Authorization` (only when those headers are missing), and
 answers with the subprotocol `tasky`. Clients that send the headers, like the Android app, are unaffected.
 

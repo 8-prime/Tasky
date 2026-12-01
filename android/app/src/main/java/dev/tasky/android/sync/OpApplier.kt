@@ -135,6 +135,15 @@ object OpApplier {
                 is MealField.DefaultServings -> cur.value.copy(default_servings = f.value)
                 is MealField.Notes -> cur.value.copy(notes = f.value)
                 is MealField.Url -> cur.value.copy(url = f.value)
+                is MealField.Steps -> cur.value.copy(steps = f.value)
+                is MealField.PrepMinutes -> cur.value.copy(prep_minutes = f.value)
+                is MealField.CookMinutes -> cur.value.copy(cook_minutes = f.value)
+                is MealField.ImageUrl -> cur.value.copy(image_url = f.value)
+                is MealField.Tags -> cur.value.copy(tags = f.value)
+                is MealField.Course -> cur.value.copy(course = f.value)
+                is MealField.Cuisine -> cur.value.copy(cuisine = f.value)
+                is MealField.Diets -> cur.value.copy(diets = f.value)
+                is MealField.Difficulty -> cur.value.copy(difficulty = f.value)
             },
         )
         cur is EntityData.MealIngredient && action is OpAction.SetMealIngredient -> EntityData.MealIngredient(
@@ -143,6 +152,7 @@ object OpApplier {
                 is MealIngredientField.Amount -> cur.value.copy(amount = f.value)
                 is MealIngredientField.Unit -> cur.value.copy(unit = f.value)
                 is MealIngredientField.Note -> cur.value.copy(note = f.value)
+                is MealIngredientField.Section -> cur.value.copy(section = f.value)
             },
         )
         cur is EntityData.PlanEntry && action is OpAction.SetPlanEntry -> EntityData.PlanEntry(

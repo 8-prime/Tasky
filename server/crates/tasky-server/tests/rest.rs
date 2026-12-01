@@ -870,3 +870,161 @@ async fn connected_apps_are_told_about_rest_changes() {
     assert_eq!(event2.kind, LiveEventKind::Changed);
     assert_eq!(event2.cursor, event.cursor + 1);
 }
+
+#[tokio::test]
+async fn recipes_round_trip_and_patch_field_by_field() {
+    let (s, anna, token) = setup().await;
+    let (status, meal) = s
+        .script(
+            "POST",
+            Some(&token),
+            &path(&anna, "meals"),
+            Some(json!({
+                "name": "Pizza margherita",
+                "default_servings": 4,
+                "steps": [
+                    {"text": " Mix flour, water, yeast and salt. ", "section": " Dough "},
+                    {"text": "Rest for 2 hours.", "section": "Dough"},
+                    {"text": "Spread the tomatoes, add mozzarella and bake."}
+                ],
+                "prep_minutes": 150,
+                "cook_minutes": 10,
+                "image_url": "https://example.com/pizza.jpg",
+                "tags": [" weekend ", "kid-friendly", "weekend", ""],
+                "course": ["Main"],
+                "cuisine": "Italian",
+                "diets": ["vegetarian", "vegetarian"],
+                "difficulty": "medium",
+                "ingredients": [
+                    {"item_name": "Flour", "amount": 500, "unit": "g", "section": "Dough"},
+                    {"item_name": "Mozzarella", "amount": 250, "unit": "g", "section": " Topping "},
+                    {"item_name": "Salt"}
+                ]
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{meal}");
+    let meal_id = id(&meal);
+    assert_eq!(
+        meal["steps"],
+        json!([
+            {"text": "Mix flour, water, yeast and salt.", "section": "Dough"},
+            {"text": "Rest for 2 hours.", "section": "Dough"},
+            {"text": "Spread the tomatoes, add mozzarella and bake.", "section": null}
+        ])
+    );
+    assert_eq!(
+        (meal["prep_minutes"].as_i64(), meal["cook_minutes"].as_i64()),
+        (Some(150), Some(10))
+    );
+    assert_eq!(meal["image_url"], "https://example.com/pizza.jpg");
+    assert_eq!(meal["tags"], json!(["weekend", "kid-friendly"]));
+    assert_eq!(meal["course"], json!(["Main"]));
+    assert_eq!(meal["cuisine"], "Italian");
+    assert_eq!(meal["diets"], json!(["vegetarian"]));
+    assert_eq!(meal["difficulty"], "medium");
+    let sections: Vec<&Value> = meal["ingredients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["section"])
+        .collect();
+    assert_eq!(sections, [&json!("Dough"), &json!("Topping"), &Value::Null]);
+
+    // The app sees the same recipe through sync.
+    let snap = s.snapshot(&anna).await;
+    let EntityData::Meal(synced) = &find(&snap, meal_id).unwrap().data else {
+        panic!()
+    };
+    assert_eq!(synced.steps.len(), 3);
+    assert_eq!(synced.difficulty, Some(RecipeDifficulty::Medium));
+    assert_eq!(synced.diets, [Diet::Vegetarian]);
+
+    // PATCH: only sent fields change; null clears, [] empties a list.
+    let patched = ok(
+        &s,
+        "PATCH",
+        &token,
+        &path(&anna, &format!("meals/{meal_id}")),
+        Some(json!({
+            "cook_minutes": 12,
+            "image_url": null,
+            "difficulty": null,
+            "tags": [],
+            "steps": [{"text": "Buy a pizza."}],
+            "ingredients": [
+                {"item_name": "flour", "amount": 500, "unit": "g", "section": "Base"},
+                {"item_name": "Mozzarella", "amount": 250, "unit": "g", "section": null}
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(patched["cook_minutes"], 12);
+    assert_eq!(patched["prep_minutes"], 150);
+    assert_eq!(patched["image_url"], Value::Null);
+    assert_eq!(patched["difficulty"], Value::Null);
+    assert_eq!(patched["tags"], json!([]));
+    assert_eq!(patched["course"], json!(["Main"]));
+    assert_eq!(patched["cuisine"], "Italian");
+    assert_eq!(patched["diets"], json!(["vegetarian"]));
+    assert_eq!(
+        patched["steps"],
+        json!([{"text": "Buy a pizza.", "section": null}])
+    );
+    assert_eq!(ingredient_names(&patched), ["Flour", "Mozzarella"]);
+    // Kept ingredients are updated in place.
+    assert_eq!(
+        patched["ingredients"][0]["id"],
+        meal["ingredients"][0]["id"]
+    );
+    assert_eq!(patched["ingredients"][0]["section"], "Base");
+    assert_eq!(patched["ingredients"][1]["section"], Value::Null);
+
+    let got = ok(
+        &s,
+        "GET",
+        &token,
+        &path(&anna, &format!("meals/{meal_id}")),
+        None,
+    )
+    .await;
+    assert_eq!(got, patched);
+
+    // Invalid recipe fields are refused, and nothing is applied.
+    for bad in [
+        json!({"prep_minutes": -1}),
+        json!({"cook_minutes": 1_000_000}),
+        json!({"steps": [{"text": "  "}]}),
+        json!({"cuisine": "x".repeat(65)}),
+        json!({"course": ["x".repeat(65)]}),
+    ] {
+        let (status, res) = s
+            .script(
+                "PATCH",
+                Some(&token),
+                &path(&anna, &format!("meals/{meal_id}")),
+                Some(bad.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {res}");
+        assert_eq!(res["error"], "validation", "{bad}: {res}");
+    }
+    let (status, res) = s
+        .script(
+            "POST",
+            Some(&token),
+            &path(&anna, "meals"),
+            Some(json!({"name": "Keto bowl", "diets": ["keto"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{res}");
+    let got2 = ok(
+        &s,
+        "GET",
+        &token,
+        &path(&anna, &format!("meals/{meal_id}")),
+        None,
+    )
+    .await;
+    assert_eq!(got2, patched);
+}

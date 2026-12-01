@@ -8,7 +8,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
-use crate::{ListKind, MealSlot};
+use crate::{Diet, ListKind, MealSlot, RecipeDifficulty, RecipeStep};
 
 /// Distinguishes a missing field (`None`: leave unchanged) from `null` (`Some(None)`: clear it).
 fn double_option<'de, D, T>(de: D) -> Result<Option<Option<T>>, D::Error>
@@ -71,14 +71,21 @@ pub struct Category {
 
 // ───────────────────────────── Meals ─────────────────────────────
 
-/// A meal of the household catalog with its ingredients.
+/// A meal of the household catalog with its ingredients and recipe.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(example = json!({
     "id": "0193a4f1-c2d0-7000-8000-000000000001", "name": "Spaghetti carbonara",
     "default_servings": 2, "notes": "Don't scramble the eggs.", "url": null,
+    "steps": [
+        {"text": "Boil the spaghetti in salted water.", "section": null},
+        {"text": "Whisk eggs and pecorino.", "section": "For the sauce"}
+    ],
+    "prep_minutes": 10, "cook_minutes": 15, "image_url": null,
+    "tags": ["quick"], "course": ["Main"], "cuisine": "Italian", "diets": [],
+    "difficulty": "easy",
     "ingredients": [
         {"id": "0193a4f1-c2d0-7000-8000-000000000002", "item_id": "0193a4f1-c2d0-7000-8000-000000000010",
-         "item_name": "Spaghetti", "amount": 200.0, "unit": "g", "note": null}
+         "item_name": "Spaghetti", "amount": 200.0, "unit": "g", "note": null, "section": null}
     ]
 })))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -88,7 +95,21 @@ pub struct Meal {
     /// Servings the ingredient amounts are written for.
     pub default_servings: i32,
     pub notes: Option<String>,
+    /// Where the recipe comes from.
     pub url: Option<String>,
+    /// Recipe steps in order.
+    pub steps: Vec<RecipeStep>,
+    pub prep_minutes: Option<i32>,
+    pub cook_minutes: Option<i32>,
+    /// Link to a picture of the dish.
+    pub image_url: Option<String>,
+    pub tags: Vec<String>,
+    /// Courses (schema.org `recipeCategory`), e.g. `["Main"]`.
+    pub course: Vec<String>,
+    /// schema.org `recipeCuisine`, e.g. "Italian".
+    pub cuisine: Option<String>,
+    pub diets: Vec<Diet>,
+    pub difficulty: Option<RecipeDifficulty>,
     pub ingredients: Vec<Ingredient>,
 }
 
@@ -101,13 +122,15 @@ pub struct Ingredient {
     pub amount: Option<f64>,
     pub unit: Option<String>,
     pub note: Option<String>,
+    /// Ingredient group, e.g. "Dough"; null for ungrouped ones.
+    pub section: Option<String>,
 }
 
 /// An ingredient to write. `item_name` names a catalog item (matched ignoring case and
 /// spaces); a new item is created if there is none.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(example = json!({
-    "item_name": "Spaghetti", "amount": 200, "unit": "g", "note": null
+    "item_name": "Flour", "amount": 500, "unit": "g", "note": null, "section": "Dough"
 })))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct NewIngredient {
@@ -120,19 +143,32 @@ pub struct NewIngredient {
     pub unit: Option<String>,
     #[serde(default)]
     pub note: Option<String>,
+    /// Ingredient group, e.g. "Dough" (≤200 characters).
+    #[serde(default)]
+    pub section: Option<String>,
 }
 
 /// `POST /meals` (one object, or an array of them).
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(example = json!({
     "name": "Spaghetti carbonara", "default_servings": 2,
-    "notes": "Cook the pasta, fry the guanciale, mix eggs and cheese off the heat.",
+    "notes": "Use guanciale if you can get it.",
     "url": "https://example.com/carbonara",
+    "steps": [
+        {"text": "Boil the spaghetti in salted water until al dente."},
+        {"text": "Whisk the eggs with the grated pecorino.", "section": "For the sauce"},
+        {"text": "Fry the guanciale until crisp.", "section": "For the sauce"},
+        {"text": "Mix pasta, guanciale and eggs off the heat.", "section": "To finish"}
+    ],
+    "prep_minutes": 10, "cook_minutes": 15,
+    "image_url": "https://example.com/carbonara.jpg",
+    "tags": ["quick", "classic"], "course": ["Main"], "cuisine": "Italian",
+    "diets": [], "difficulty": "easy",
     "ingredients": [
         {"item_name": "Spaghetti", "amount": 200, "unit": "g"},
-        {"item_name": "Guanciale", "amount": 100, "unit": "g"},
-        {"item_name": "Eggs", "amount": 2, "unit": "pcs"},
-        {"item_name": "Pecorino", "amount": 50, "unit": "g", "note": "grated"}
+        {"item_name": "Guanciale", "amount": 100, "unit": "g", "section": "For the sauce"},
+        {"item_name": "Eggs", "amount": 2, "unit": "pcs", "section": "For the sauce"},
+        {"item_name": "Pecorino", "amount": 50, "unit": "g", "note": "grated", "section": "For the sauce"}
     ]
 })))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -142,11 +178,39 @@ pub struct NewMeal {
     /// 1–1000. Defaults to 2.
     #[serde(default = "default_servings")]
     pub default_servings: i32,
-    /// Free text, e.g. the recipe steps (≤10000 characters).
+    /// Free text (≤10000 characters).
     #[serde(default)]
     pub notes: Option<String>,
+    /// Where the recipe comes from (≤2000 characters).
     #[serde(default)]
     pub url: Option<String>,
+    /// Recipe steps in order (≤200; `text` 1–5000 characters, `section` ≤200).
+    #[serde(default)]
+    pub steps: Vec<RecipeStep>,
+    /// Minutes, 0–100000.
+    #[serde(default)]
+    pub prep_minutes: Option<i32>,
+    /// Minutes, 0–100000.
+    #[serde(default)]
+    pub cook_minutes: Option<i32>,
+    /// Link to a picture of the dish (≤2000 characters).
+    #[serde(default)]
+    pub image_url: Option<String>,
+    /// Free-form tags (≤50, each 1–64 characters).
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Courses (≤50, each 1–64 characters). Suggested: Main, Side, Dessert, Breakfast, Soup,
+    /// Salad, Snack, Baking, Drink.
+    #[serde(default)]
+    pub course: Vec<String>,
+    /// E.g. "Italian" (≤64 characters).
+    #[serde(default)]
+    pub cuisine: Option<String>,
+    /// Without duplicates.
+    #[serde(default)]
+    pub diets: Vec<Diet>,
+    #[serde(default)]
+    pub difficulty: Option<RecipeDifficulty>,
     #[serde(default)]
     pub ingredients: Vec<NewIngredient>,
 }
@@ -155,6 +219,7 @@ pub struct NewMeal {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
+#[allow(clippy::large_enum_variant)] // wire type, built once per request
 pub enum NewMeals {
     One(NewMeal),
     Many(Vec<NewMeal>),
@@ -164,20 +229,26 @@ pub enum NewMeals {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
+#[allow(clippy::large_enum_variant)] // wire type, built once per request
 pub enum CreatedMeals {
     One(Meal),
     Many(Vec<Meal>),
 }
 
-/// `PATCH /meals/{id}`: only the fields present change. `null` clears `notes` / `url`.
+/// `PATCH /meals/{id}`: only the fields present change. `null` clears an optional field
+/// (`notes`, `url`, `prep_minutes`, `cook_minutes`, `image_url`, `cuisine`, `difficulty`).
+/// Lists (`steps`, `tags`, `course`, `diets`) are replaced as a whole; send `[]` to clear one.
 /// `ingredients`, when present, replaces the whole list: ingredients for items no longer
 /// listed are deleted, new ones added, and the others updated in place.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(example = json!({
     "default_servings": 4,
+    "cook_minutes": 20,
+    "tags": ["quick", "kid-friendly"],
+    "image_url": null,
     "ingredients": [
         {"item_name": "Spaghetti", "amount": 400, "unit": "g"},
-        {"item_name": "Bacon", "amount": 200, "unit": "g"}
+        {"item_name": "Bacon", "amount": 200, "unit": "g", "section": "For the sauce"}
     ]
 })))]
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -192,6 +263,29 @@ pub struct MealUpdate {
     #[serde(default, deserialize_with = "double_option")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     pub url: Option<Option<String>>,
+    #[serde(default)]
+    pub steps: Option<Vec<RecipeStep>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i32>))]
+    pub prep_minutes: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i32>))]
+    pub cook_minutes: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    pub image_url: Option<Option<String>>,
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    #[serde(default)]
+    pub course: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    pub cuisine: Option<Option<String>>,
+    #[serde(default)]
+    pub diets: Option<Vec<Diet>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<RecipeDifficulty>))]
+    pub difficulty: Option<Option<RecipeDifficulty>>,
     #[serde(default)]
     pub ingredients: Option<Vec<NewIngredient>>,
 }

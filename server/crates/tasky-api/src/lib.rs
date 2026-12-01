@@ -29,11 +29,13 @@ pub type MinorUnits = i64;
 /// with the server any more (e.g. new entity kinds they can't decode).
 /// - 1: first release.
 /// - 2: categories and stores.
-pub const API_VERSION: i32 = 2;
+/// - 3: recipes (steps, times, image, tags, course, cuisine, diets, difficulty, ingredient sections)
+pub const API_VERSION: i32 = 3;
 
 /// Oldest app API version this server still accepts. Requests from older apps are refused
 /// with `426 client_outdated`, so the app can tell its user to update.
-pub const MIN_CLIENT_API_VERSION: i32 = 2;
+/// 3, because older apps can't decode the recipe field changes (`MealField::Steps` etc.).
+pub const MIN_CLIENT_API_VERSION: i32 = 3;
 
 /// Request header carrying the API version the app speaks. Requests without it count as
 /// version 1 (apps from before the header existed), except requests with an API token, for which
@@ -510,16 +512,83 @@ pub struct ContributionData {
     pub archived: bool,
 }
 
-/// A known meal in the household catalog.
+/// A known meal in the household catalog, optionally with a full recipe.
+///
+/// The recipe fields came with API version 3. Meals stored before have none of them, so they
+/// all default to empty.
 #[typeshare]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct MealData {
     pub name: String,
     /// Number of servings the ingredient amounts are written for.
     pub default_servings: i32,
     pub notes: Option<String>,
+    /// Where the recipe comes from.
     pub url: Option<String>,
+    /// Recipe steps in order. Replaced as a whole when edited.
+    #[serde(default)]
+    pub steps: Vec<RecipeStep>,
+    /// Preparation time in minutes.
+    #[serde(default)]
+    pub prep_minutes: Option<i32>,
+    /// Cooking (or baking) time in minutes.
+    #[serde(default)]
+    pub cook_minutes: Option<i32>,
+    /// Link to a picture of the dish. The server doesn't store images.
+    #[serde(default)]
+    pub image_url: Option<String>,
+    /// Free-form tags, e.g. "kid-friendly", "meal prep".
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Courses, free text. Suggested: Main, Side, Dessert, Breakfast, Soup, Salad, Snack,
+    /// Baking, Drink. (schema.org `recipeCategory`.)
+    #[serde(default)]
+    pub course: Vec<String>,
+    /// Cuisine, free text, e.g. "Italian". (schema.org `recipeCuisine`.)
+    #[serde(default)]
+    pub cuisine: Option<String>,
+    /// Diets the meal suits.
+    #[serde(default)]
+    pub diets: Vec<Diet>,
+    #[serde(default)]
+    pub difficulty: Option<RecipeDifficulty>,
+}
+
+/// One step of a recipe.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RecipeStep {
+    pub text: String,
+    /// Heading of the part of the recipe this step starts or belongs to, e.g. "For the sauce".
+    #[serde(default)]
+    pub section: Option<String>,
+}
+
+/// A diet a meal suits.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Diet {
+    Vegetarian,
+    Vegan,
+    Pescatarian,
+    GlutenFree,
+    DairyFree,
+}
+
+/// How hard a recipe is to cook. (Not named `Difficulty`, which would clash with the
+/// `MealField::Difficulty` variant in the generated Kotlin.)
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipeDifficulty {
+    Easy,
+    Medium,
+    Hard,
 }
 
 /// One ingredient of a meal.
@@ -532,6 +601,9 @@ pub struct MealIngredientData {
     pub amount: Option<f64>,
     pub unit: Option<String>,
     pub note: Option<String>,
+    /// Group the ingredient belongs to, e.g. "Dough". Null for ungrouped ingredients.
+    #[serde(default)]
+    pub section: Option<String>,
 }
 
 #[typeshare]
@@ -717,6 +789,16 @@ pub enum MealField {
     DefaultServings(i32),
     Notes(Option<String>),
     Url(Option<String>),
+    /// Replaces all steps.
+    Steps(Vec<RecipeStep>),
+    PrepMinutes(Option<i32>),
+    CookMinutes(Option<i32>),
+    ImageUrl(Option<String>),
+    Tags(Vec<String>),
+    Course(Vec<String>),
+    Cuisine(Option<String>),
+    Diets(Vec<Diet>),
+    Difficulty(Option<RecipeDifficulty>),
 }
 
 #[typeshare]
@@ -728,6 +810,7 @@ pub enum MealIngredientField {
     Amount(Option<f64>),
     Unit(Option<String>),
     Note(Option<String>),
+    Section(Option<String>),
 }
 
 #[typeshare]
@@ -767,6 +850,7 @@ pub enum ExpenseField {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // wire type; `Create` carries a whole meal with its recipe
 pub enum OpAction {
     /// Create the entity with all its fields. If it already exists, each field is set by
     /// last-writer-wins. If it was deleted, a newer create brings it back.

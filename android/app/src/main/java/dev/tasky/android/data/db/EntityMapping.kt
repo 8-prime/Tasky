@@ -1,7 +1,9 @@
 package dev.tasky.android.data.db
 
+import dev.tasky.android.api.TaskyJson
 import dev.tasky.android.sync.normalizeName
 import dev.tasky.api.CategoryData
+import dev.tasky.api.Diet
 import dev.tasky.api.ContributionData
 import dev.tasky.api.EntityData
 import dev.tasky.api.EntityKind
@@ -15,7 +17,12 @@ import dev.tasky.api.MealData
 import dev.tasky.api.MealIngredientData
 import dev.tasky.api.MealSlot
 import dev.tasky.api.PlanEntryData
+import dev.tasky.api.RecipeDifficulty
+import dev.tasky.api.RecipeStep
 import dev.tasky.api.StoreData
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 fun MealSlot.code(): String = string
 fun mealSlotOf(code: String): MealSlot = MealSlot.entries.firstOrNull { it.string == code } ?: MealSlot.Dinner
@@ -32,8 +39,37 @@ fun ContributionRow.toData() = ContributionData(
     list_id = listId, item_id = itemId, amount = amount, unit = unit, plan_entry_id = planEntryId,
     note = note, purchased = purchased, purchased_by = purchasedBy, archived = archived,
 )
-fun MealRow.toData() = MealData(name = name, default_servings = defaultServings, notes = notes, url = url)
-fun MealIngredientRow.toData() = MealIngredientData(meal_id = mealId, item_id = itemId, amount = amount, unit = unit, note = note)
+private val StepsJson = ListSerializer(RecipeStep.serializer())
+private val StringsJson = ListSerializer(String.serializer())
+private val DietsJson = ListSerializer(Diet.serializer())
+
+/** Decodes a JSON list column; a broken value reads as empty rather than crashing the UI. */
+private fun <T> decodeList(serializer: KSerializer<List<T>>, text: String): List<T> =
+    runCatching { TaskyJson.decodeFromString(serializer, text) }.getOrDefault(emptyList())
+
+val MealRow.stepList: List<RecipeStep> get() = decodeList(StepsJson, steps)
+val MealRow.tagList: List<String> get() = decodeList(StringsJson, tags)
+val MealRow.courseList: List<String> get() = decodeList(StringsJson, course)
+val MealRow.dietList: List<Diet> get() = decodeList(DietsJson, diets)
+val MealRow.recipeDifficulty: RecipeDifficulty? get() = RecipeDifficulty.entries.firstOrNull { it.string == difficulty }
+
+fun MealRow.toData() = MealData(
+    name = name, default_servings = defaultServings, notes = notes, url = url,
+    steps = stepList, prep_minutes = prepMinutes, cook_minutes = cookMinutes, image_url = imageUrl,
+    tags = tagList, course = courseList, cuisine = cuisine, diets = dietList, difficulty = recipeDifficulty,
+)
+
+/** Missing lists (meals from before recipes) are stored as empty ones. */
+fun MealData.toRow(id: String) = MealRow(
+    id = id, name = name, defaultServings = default_servings, notes = notes, url = url,
+    steps = TaskyJson.encodeToString(StepsJson, steps.orEmpty()), prepMinutes = prep_minutes, cookMinutes = cook_minutes,
+    imageUrl = image_url, tags = TaskyJson.encodeToString(StringsJson, tags.orEmpty()),
+    course = TaskyJson.encodeToString(StringsJson, course.orEmpty()), cuisine = cuisine,
+    diets = TaskyJson.encodeToString(DietsJson, diets.orEmpty()), difficulty = difficulty?.string,
+)
+
+fun MealIngredientRow.toData() =
+    MealIngredientData(meal_id = mealId, item_id = itemId, amount = amount, unit = unit, note = note, section = section)
 fun PlanEntryRow.toData() = PlanEntryData(
     date = date, slot = mealSlotOf(slot), owner_user_id = ownerUserId, meal_id = mealId,
     free_text = freeText, servings = servings, note = note,
@@ -78,9 +114,9 @@ suspend fun EntityDao.putVisible(id: String, data: EntityData?) {
         is EntityData.Contribution -> data.value.let {
             upsert(ContributionRow(id, it.list_id, it.item_id, it.amount, it.unit, it.plan_entry_id, it.note, it.purchased, it.purchased_by, it.archived))
         }
-        is EntityData.Meal -> data.value.let { upsert(MealRow(id, it.name, it.default_servings, it.notes, it.url)) }
+        is EntityData.Meal -> upsert(data.value.toRow(id))
         is EntityData.MealIngredient -> data.value.let {
-            upsert(MealIngredientRow(id, it.meal_id, it.item_id, it.amount, it.unit, it.note))
+            upsert(MealIngredientRow(id, it.meal_id, it.item_id, it.amount, it.unit, it.note, it.section))
         }
         is EntityData.PlanEntry -> data.value.let {
             upsert(PlanEntryRow(id, it.date, it.slot.code(), it.owner_user_id, it.meal_id, it.free_text, it.servings, it.note))

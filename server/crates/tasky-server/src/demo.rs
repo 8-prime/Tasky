@@ -8,8 +8,9 @@ use anyhow::Context;
 use chrono::{Days, NaiveDate};
 use sqlx::SqliteConnection;
 use tasky_api::{
-    ContributionData, EntityData, ExpenseData, ExpenseKind, ItemData, ListData, ListEntryData,
-    ListKind, MealData, MealIngredientData, MealSlot, Op, OpAction, PlanEntryData,
+    ContributionData, Diet, EntityData, ExpenseData, ExpenseKind, ItemData, ListData,
+    ListEntryData, ListKind, MealData, MealIngredientData, MealSlot, Op, OpAction, PlanEntryData,
+    RecipeDifficulty, RecipeStep,
 };
 use uuid::Uuid;
 
@@ -164,6 +165,7 @@ impl Seed {
             amount: Some(amount),
             unit: Some(unit.into()),
             note: None,
+            section: None,
         }));
     }
 
@@ -255,7 +257,23 @@ fn sample_ops(alex: Uuid, sam: Uuid, today: NaiveDate) -> Vec<Op> {
         name: "Spaghetti pomodoro".into(),
         default_servings: 2,
         notes: Some("Let the sauce simmer for 20 minutes.".into()),
-        url: None,
+        steps: vec![
+            RecipeStep {
+                text: "Fry the sliced garlic in olive oil, add the tomatoes and simmer for 20 minutes.".into(),
+                section: Some("Sauce".into()),
+            },
+            RecipeStep {
+                text: "Cook the spaghetti, toss with the sauce and top with parmesan.".into(),
+                section: None,
+            },
+        ],
+        prep_minutes: Some(10),
+        cook_minutes: Some(25),
+        course: vec!["Main".into()],
+        cuisine: Some("Italian".into()),
+        diets: vec![Diet::Vegetarian],
+        difficulty: Some(RecipeDifficulty::Easy),
+        ..Default::default()
     }));
     s.ingredient(pasta, spaghetti, 250.0, "g");
     s.ingredient(pasta, tomatoes, 400.0, "g");

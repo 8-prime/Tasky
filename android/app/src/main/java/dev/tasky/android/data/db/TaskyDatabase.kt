@@ -14,7 +14,7 @@ import androidx.room.migration.AutoMigrationSpec
         PlanEntryRow::class, ServerEntityRow::class, OutboxRow::class, MemberRow::class, SyncStateRow::class,
         ListEntryRow::class, ExpenseRow::class, CategoryRow::class, StoreRow::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         // 1 → 2: list kinds (lists.kind, lists.body) and checklist entries. Keeps the outbox.
@@ -23,6 +23,8 @@ import androidx.room.migration.AutoMigrationSpec
         AutoMigration(from = 2, to = 3),
         // 3 → 4: categories and stores; items reference a category instead of free text.
         AutoMigration(from = 3, to = 4, spec = TaskyDatabase.DropItemCategoryText::class),
+        // 4 → 5: recipe fields on meals (API version 3) and ingredient sections.
+        AutoMigration(from = 4, to = 5),
     ],
 )
 abstract class TaskyDatabase : RoomDatabase() {
