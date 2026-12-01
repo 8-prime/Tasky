@@ -10,7 +10,7 @@ use axum::{
 };
 use tasky_api::{API_VERSION, MIN_CLIENT_API_VERSION, ServerInfo};
 
-use crate::{AppState, live, util::now_ms, version};
+use crate::{AppState, live, util::now_ms, version, web};
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
@@ -44,6 +44,9 @@ pub fn router(state: AppState) -> Router {
             get(pages::delete_account_form).post(pages::delete_account),
         )
         .nest("/api/v1", api)
+        // Everything else is the web client (see `web`).
+        .fallback(web::serve)
+        .layer(axum::middleware::from_fn(web::browser_live_auth))
         .layer(tower_http::trace::TraceLayer::new_for_http())
         .with_state(state)
 }

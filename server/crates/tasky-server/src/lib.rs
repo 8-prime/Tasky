@@ -15,6 +15,7 @@ pub mod setup_token;
 pub mod sync;
 pub mod util;
 pub mod version;
+pub mod web;
 
 use std::sync::Arc;
 
