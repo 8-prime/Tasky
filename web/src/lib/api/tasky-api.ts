@@ -317,13 +317,65 @@ export interface MeResponse {
 	households: Household[];
 }
 
-/** A known meal in the household catalog. */
+/** One step of a recipe. */
+export interface RecipeStep {
+	text: string;
+	/** Heading of the part of the recipe this step starts or belongs to, e.g. "For the sauce". */
+	section?: string;
+}
+
+/** A diet a meal suits. */
+export enum Diet {
+	Vegetarian = "vegetarian",
+	Vegan = "vegan",
+	Pescatarian = "pescatarian",
+	GlutenFree = "gluten_free",
+	DairyFree = "dairy_free",
+}
+
+/**
+ * How hard a recipe is to cook. (Not named `Difficulty`, which would clash with the
+ * `MealField::Difficulty` variant in the generated Kotlin.)
+ */
+export enum RecipeDifficulty {
+	Easy = "easy",
+	Medium = "medium",
+	Hard = "hard",
+}
+
+/**
+ * A known meal in the household catalog, optionally with a full recipe.
+ * 
+ * The recipe fields came with API version 3. Meals stored before have none of them, so they
+ * all default to empty.
+ */
 export interface MealData {
 	name: string;
 	/** Number of servings the ingredient amounts are written for. */
 	default_servings: number;
 	notes?: string;
+	/** Where the recipe comes from. */
 	url?: string;
+	/** Recipe steps in order. Replaced as a whole when edited. */
+	steps?: RecipeStep[];
+	/** Preparation time in minutes. */
+	prep_minutes?: number;
+	/** Cooking (or baking) time in minutes. */
+	cook_minutes?: number;
+	/** Link to a picture of the dish. The server doesn't store images. */
+	image_url?: string;
+	/** Free-form tags, e.g. "kid-friendly", "meal prep". */
+	tags?: string[];
+	/**
+	 * Courses, free text. Suggested: Main, Side, Dessert, Breakfast, Soup, Salad, Snack,
+	 * Baking, Drink. (schema.org `recipeCategory`.)
+	 */
+	course?: string[];
+	/** Cuisine, free text, e.g. "Italian". (schema.org `recipeCuisine`.) */
+	cuisine?: string;
+	/** Diets the meal suits. */
+	diets?: Diet[];
+	difficulty?: RecipeDifficulty;
 }
 
 /** One ingredient of a meal. */
@@ -333,6 +385,8 @@ export interface MealIngredientData {
 	amount?: number;
 	unit?: string;
 	note?: string;
+	/** Group the ingredient belongs to, e.g. "Dough". Null for ungrouped ingredients. */
+	section?: string;
 }
 
 /** What an op does to its entity. */
@@ -569,13 +623,24 @@ export type MealField =
 	| { type: "name", value: string }
 	| { type: "default_servings", value: number }
 	| { type: "notes", value?: string }
-	| { type: "url", value?: string };
+	| { type: "url", value?: string }
+	/** Replaces all steps. */
+	| { type: "steps", value: RecipeStep[] }
+	| { type: "prep_minutes", value?: number }
+	| { type: "cook_minutes", value?: number }
+	| { type: "image_url", value?: string }
+	| { type: "tags", value: string[] }
+	| { type: "course", value: string[] }
+	| { type: "cuisine", value?: string }
+	| { type: "diets", value: Diet[] }
+	| { type: "difficulty", value?: RecipeDifficulty };
 
 export type MealIngredientField = 
 	| { type: "item_id", value: string }
 	| { type: "amount", value?: number }
 	| { type: "unit", value?: string }
-	| { type: "note", value?: string };
+	| { type: "note", value?: string }
+	| { type: "section", value?: string };
 
 export type PlanEntryField = 
 	| { type: "date", value: string }

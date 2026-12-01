@@ -372,14 +372,71 @@ data class MeResponse (
 	val households: List<Household>
 )
 
-/// A known meal in the household catalog.
+/// One step of a recipe.
+@Serializable
+data class RecipeStep (
+	val text: String,
+	/// Heading of the part of the recipe this step starts or belongs to, e.g. "For the sauce".
+	val section: String? = null
+)
+
+/// A diet a meal suits.
+@Serializable
+enum class Diet(val string: String) {
+	@SerialName("vegetarian")
+	Vegetarian("vegetarian"),
+	@SerialName("vegan")
+	Vegan("vegan"),
+	@SerialName("pescatarian")
+	Pescatarian("pescatarian"),
+	@SerialName("gluten_free")
+	GlutenFree("gluten_free"),
+	@SerialName("dairy_free")
+	DairyFree("dairy_free"),
+}
+
+/// How hard a recipe is to cook. (Not named `Difficulty`, which would clash with the
+/// `MealField::Difficulty` variant in the generated Kotlin.)
+@Serializable
+enum class RecipeDifficulty(val string: String) {
+	@SerialName("easy")
+	Easy("easy"),
+	@SerialName("medium")
+	Medium("medium"),
+	@SerialName("hard")
+	Hard("hard"),
+}
+
+/// A known meal in the household catalog, optionally with a full recipe.
+/// 
+/// The recipe fields came with API version 3. Meals stored before have none of them, so they
+/// all default to empty.
 @Serializable
 data class MealData (
 	val name: String,
 	/// Number of servings the ingredient amounts are written for.
 	val default_servings: Int,
 	val notes: String? = null,
-	val url: String? = null
+	/// Where the recipe comes from.
+	val url: String? = null,
+	/// Recipe steps in order. Replaced as a whole when edited.
+	val steps: List<RecipeStep>? = null,
+	/// Preparation time in minutes.
+	val prep_minutes: Int? = null,
+	/// Cooking (or baking) time in minutes.
+	val cook_minutes: Int? = null,
+	/// Link to a picture of the dish. The server doesn't store images.
+	val image_url: String? = null,
+	/// Free-form tags, e.g. "kid-friendly", "meal prep".
+	val tags: List<String>? = null,
+	/// Courses, free text. Suggested: Main, Side, Dessert, Breakfast, Soup, Salad, Snack,
+	/// Baking, Drink. (schema.org `recipeCategory`.)
+	val course: List<String>? = null,
+	/// Cuisine, free text, e.g. "Italian". (schema.org `recipeCuisine`.)
+	val cuisine: String? = null,
+	/// Diets the meal suits.
+	val diets: List<Diet>? = null,
+	val difficulty: RecipeDifficulty? = null
 )
 
 /// One ingredient of a meal.
@@ -389,7 +446,9 @@ data class MealIngredientData (
 	val item_id: String,
 	val amount: Double? = null,
 	val unit: String? = null,
-	val note: String? = null
+	val note: String? = null,
+	/// Group the ingredient belongs to, e.g. "Dough". Null for ungrouped ingredients.
+	val section: String? = null
 )
 
 /// What an op does to its entity.
@@ -737,6 +796,34 @@ sealed class MealField {
 	@Serializable
 	@SerialName("url")
 	data class Url(val value: String?): MealField()
+	/// Replaces all steps.
+	@Serializable
+	@SerialName("steps")
+	data class Steps(val value: List<RecipeStep>): MealField()
+	@Serializable
+	@SerialName("prep_minutes")
+	data class PrepMinutes(val value: Int?): MealField()
+	@Serializable
+	@SerialName("cook_minutes")
+	data class CookMinutes(val value: Int?): MealField()
+	@Serializable
+	@SerialName("image_url")
+	data class ImageUrl(val value: String?): MealField()
+	@Serializable
+	@SerialName("tags")
+	data class Tags(val value: List<String>): MealField()
+	@Serializable
+	@SerialName("course")
+	data class Course(val value: List<String>): MealField()
+	@Serializable
+	@SerialName("cuisine")
+	data class Cuisine(val value: String?): MealField()
+	@Serializable
+	@SerialName("diets")
+	data class Diets(val value: List<Diet>): MealField()
+	@Serializable
+	@SerialName("difficulty")
+	data class Difficulty(val value: RecipeDifficulty?): MealField()
 }
 
 @Serializable
@@ -753,6 +840,9 @@ sealed class MealIngredientField {
 	@Serializable
 	@SerialName("note")
 	data class Note(val value: String?): MealIngredientField()
+	@Serializable
+	@SerialName("section")
+	data class Section(val value: String?): MealIngredientField()
 }
 
 @Serializable

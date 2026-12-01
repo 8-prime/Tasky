@@ -9,8 +9,13 @@ import dev.tasky.api.ExpenseField
 import dev.tasky.api.ExpenseKind
 import dev.tasky.api.ItemData
 import dev.tasky.api.ItemField
+import dev.tasky.api.Diet
+import dev.tasky.api.MealData
+import dev.tasky.api.MealField
 import dev.tasky.api.MealIngredientData
 import dev.tasky.api.MealIngredientField
+import dev.tasky.api.RecipeDifficulty
+import dev.tasky.api.RecipeStep
 import dev.tasky.api.Op
 import dev.tasky.api.OpAction
 import org.junit.Assert.assertEquals
@@ -52,6 +57,39 @@ class OpApplierTest {
         assertEquals(
             EntityData.Expense(rent.copy(amount_minor = 120_000, split_among = listOf("b"), category = "Home", paid_by = "b")),
             OpApplier.materialize(null, ops, "me"),
+        )
+    }
+
+    @Test
+    fun recipeFieldsApply() {
+        val pasta = MealData(name = "Pasta", default_servings = 2, notes = "n", tags = listOf("quick"))
+        val steps = listOf(RecipeStep("Boil water"), RecipeStep("Make the sauce", "Sauce"))
+        val ops = listOf(
+            op("m", OpAction.Create(EntityData.Meal(pasta))),
+            op("m", OpAction.SetMeal(MealField.Steps(steps))),
+            op("m", OpAction.SetMeal(MealField.PrepMinutes(5))),
+            op("m", OpAction.SetMeal(MealField.CookMinutes(15))),
+            op("m", OpAction.SetMeal(MealField.ImageUrl("https://example.com/p.jpg"))),
+            op("m", OpAction.SetMeal(MealField.Tags(emptyList()))),
+            op("m", OpAction.SetMeal(MealField.Course(listOf("Main")))),
+            op("m", OpAction.SetMeal(MealField.Cuisine("Italian"))),
+            op("m", OpAction.SetMeal(MealField.Diets(listOf(Diet.Vegan, Diet.GlutenFree)))),
+            op("m", OpAction.SetMeal(MealField.Difficulty(RecipeDifficulty.Easy))),
+        )
+        assertEquals(
+            EntityData.Meal(
+                pasta.copy(
+                    steps = steps, prep_minutes = 5, cook_minutes = 15, image_url = "https://example.com/p.jpg",
+                    tags = emptyList(), course = listOf("Main"), cuisine = "Italian",
+                    diets = listOf(Diet.Vegan, Diet.GlutenFree), difficulty = RecipeDifficulty.Easy,
+                ),
+            ),
+            OpApplier.materialize(null, ops, "me"),
+        )
+        val ingredient = EntityData.MealIngredient(MealIngredientData("m", "i", section = "Dough"))
+        assertEquals(
+            EntityData.MealIngredient(MealIngredientData("m", "i", section = null)),
+            OpApplier.apply(ingredient, OpAction.SetMealIngredient(MealIngredientField.Section(null)), "me"),
         )
     }
 

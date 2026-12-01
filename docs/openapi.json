@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "2"
+    "version": "3"
   },
   "paths": {
     "/api/v1/auth/create-household": {
@@ -1189,7 +1189,7 @@
           "meals"
         ],
         "summary": "Update a meal",
-        "description": "Only the fields sent change; `null` clears `notes` / `url`. `ingredients` replaces the whole list: ingredients whose item is no longer listed are deleted, new ones are added, and the rest are updated in place (matched by item).",
+        "description": "Only the fields sent change; `null` clears an optional field (`notes`, `url`, `prep_minutes`, `cook_minutes`, `image_url`, `cuisine`, `difficulty`). `steps`, `tags`, `course` and `diets` are replaced as a whole (`[]` clears them). `ingredients` replaces the whole list: ingredients whose item is no longer listed are deleted, new ones are added, and the rest are updated in place (matched by item).",
         "operationId": "update",
         "parameters": [
           {
@@ -2576,6 +2576,17 @@
           }
         }
       },
+      "Diet": {
+        "type": "string",
+        "description": "A diet a meal suits.",
+        "enum": [
+          "vegetarian",
+          "vegan",
+          "pescatarian",
+          "gluten_free",
+          "dairy_free"
+        ]
+      },
       "Entity": {
         "type": "object",
         "description": "Current state of a synced entity.",
@@ -3204,6 +3215,13 @@
               "null"
             ]
           },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ingredient group, e.g. \"Dough\"; null for ungrouped ones."
+          },
           "unit": {
             "type": [
               "string",
@@ -3767,22 +3785,70 @@
       },
       "Meal": {
         "type": "object",
-        "description": "A meal of the household catalog with its ingredients.",
+        "description": "A meal of the household catalog with its ingredients and recipe.",
         "required": [
           "id",
           "name",
           "default_servings",
+          "steps",
+          "tags",
+          "course",
+          "diets",
           "ingredients"
         ],
         "properties": {
+          "cook_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "course": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Courses (schema.org `recipeCategory`), e.g. `[\"Main\"]`."
+          },
+          "cuisine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "schema.org `recipeCuisine`, e.g. \"Italian\"."
+          },
           "default_servings": {
             "type": "integer",
             "format": "int32",
             "description": "Servings the ingredient amounts are written for."
           },
+          "diets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Diet"
+            }
+          },
+          "difficulty": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecipeDifficulty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Link to a picture of the dish."
           },
           "ingredients": {
             "type": "array",
@@ -3799,16 +3865,45 @@
               "null"
             ]
           },
+          "prep_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeStep"
+            },
+            "description": "Recipe steps in order."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "url": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Where the recipe comes from."
           }
         },
         "example": {
+          "cook_minutes": 15,
+          "course": [
+            "Main"
+          ],
+          "cuisine": "Italian",
           "default_servings": 2,
+          "diets": [],
+          "difficulty": "easy",
           "id": "0193a4f1-c2d0-7000-8000-000000000001",
+          "image_url": null,
           "ingredients": [
             {
               "amount": 200.0,
@@ -3816,26 +3911,87 @@
               "item_id": "0193a4f1-c2d0-7000-8000-000000000010",
               "item_name": "Spaghetti",
               "note": null,
+              "section": null,
               "unit": "g"
             }
           ],
           "name": "Spaghetti carbonara",
           "notes": "Don't scramble the eggs.",
+          "prep_minutes": 10,
+          "steps": [
+            {
+              "section": null,
+              "text": "Boil the spaghetti in salted water."
+            },
+            {
+              "section": "For the sauce",
+              "text": "Whisk eggs and pecorino."
+            }
+          ],
+          "tags": [
+            "quick"
+          ],
           "url": null
         }
       },
       "MealData": {
         "type": "object",
-        "description": "A known meal in the household catalog.",
+        "description": "A known meal in the household catalog, optionally with a full recipe.\n\nThe recipe fields came with API version 3. Meals stored before have none of them, so they\nall default to empty.",
         "required": [
           "name",
           "default_servings"
         ],
         "properties": {
+          "cook_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Cooking (or baking) time in minutes."
+          },
+          "course": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Courses, free text. Suggested: Main, Side, Dessert, Breakfast, Soup, Salad, Snack,\nBaking, Drink. (schema.org `recipeCategory`.)"
+          },
+          "cuisine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cuisine, free text, e.g. \"Italian\". (schema.org `recipeCuisine`.)"
+          },
           "default_servings": {
             "type": "integer",
             "format": "int32",
             "description": "Number of servings the ingredient amounts are written for."
+          },
+          "diets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Diet"
+            },
+            "description": "Diets the meal suits."
+          },
+          "difficulty": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecipeDifficulty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Link to a picture of the dish. The server doesn't store images."
           },
           "name": {
             "type": "string"
@@ -3846,11 +4002,34 @@
               "null"
             ]
           },
+          "prep_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Preparation time in minutes."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeStep"
+            },
+            "description": "Recipe steps in order. Replaced as a whole when edited."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Free-form tags, e.g. \"kid-friendly\", \"meal prep\"."
+          },
           "url": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Where the recipe comes from."
           }
         }
       },
@@ -3934,6 +4113,203 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Replaces all steps.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "steps"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RecipeStep"
+                },
+                "description": "Replaces all steps."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "prep_minutes"
+                ]
+              },
+              "value": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "cook_minutes"
+                ]
+              },
+              "value": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "image_url"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "tags"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "course"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "cuisine"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "diets"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Diet"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "difficulty"
+                ]
+              },
+              "value": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecipeDifficulty"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
           }
         ]
       },
@@ -3965,6 +4341,13 @@
               "string",
               "null"
             ]
+          },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Group the ingredient belongs to, e.g. \"Dough\". Null for ungrouped ingredients."
           },
           "unit": {
             "type": [
@@ -4058,6 +4441,27 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "section"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         ]
       },
@@ -4071,14 +4475,61 @@
       },
       "MealUpdate": {
         "type": "object",
-        "description": "`PATCH /meals/{id}`: only the fields present change. `null` clears `notes` / `url`.\n`ingredients`, when present, replaces the whole list: ingredients for items no longer\nlisted are deleted, new ones added, and the others updated in place.",
+        "description": "`PATCH /meals/{id}`: only the fields present change. `null` clears an optional field\n(`notes`, `url`, `prep_minutes`, `cook_minutes`, `image_url`, `cuisine`, `difficulty`).\nLists (`steps`, `tags`, `course`, `diets`) are replaced as a whole; send `[]` to clear one.\n`ingredients`, when present, replaces the whole list: ingredients for items no longer\nlisted are deleted, new ones added, and the others updated in place.",
         "properties": {
+          "cook_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "course": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "cuisine": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "default_servings": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int32"
+          },
+          "diets": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Diet"
+            }
+          },
+          "difficulty": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecipeDifficulty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "ingredients": {
             "type": [
@@ -4101,6 +4552,31 @@
               "null"
             ]
           },
+          "prep_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "steps": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RecipeStep"
+            }
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "url": {
             "type": [
               "string",
@@ -4109,7 +4585,9 @@
           }
         },
         "example": {
+          "cook_minutes": 20,
           "default_servings": 4,
+          "image_url": null,
           "ingredients": [
             {
               "amount": 400,
@@ -4119,8 +4597,13 @@
             {
               "amount": 200,
               "item_name": "Bacon",
+              "section": "For the sauce",
               "unit": "g"
             }
+          ],
+          "tags": [
+            "quick",
+            "kid-friendly"
           ]
         }
       },
@@ -4177,6 +4660,13 @@
               "null"
             ]
           },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ingredient group, e.g. \"Dough\" (≤200 characters)."
+          },
           "unit": {
             "type": [
               "string",
@@ -4186,9 +4676,10 @@
           }
         },
         "example": {
-          "amount": 200,
-          "item_name": "Spaghetti",
+          "amount": 500,
+          "item_name": "Flour",
           "note": null,
+          "section": "Dough",
           "unit": "g"
         }
       },
@@ -4272,10 +4763,56 @@
           "name"
         ],
         "properties": {
+          "cook_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Minutes, 0–100000."
+          },
+          "course": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Courses (≤50, each 1–64 characters). Suggested: Main, Side, Dessert, Breakfast, Soup,\nSalad, Snack, Baking, Drink."
+          },
+          "cuisine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E.g. \"Italian\" (≤64 characters)."
+          },
           "default_servings": {
             "type": "integer",
             "format": "int32",
             "description": "1–1000. Defaults to 2."
+          },
+          "diets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Diet"
+            },
+            "description": "Without duplicates."
+          },
+          "difficulty": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecipeDifficulty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Link to a picture of the dish (≤2000 characters)."
           },
           "ingredients": {
             "type": "array",
@@ -4292,17 +4829,48 @@
               "string",
               "null"
             ],
-            "description": "Free text, e.g. the recipe steps (≤10000 characters)."
+            "description": "Free text (≤10000 characters)."
+          },
+          "prep_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Minutes, 0–100000."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeStep"
+            },
+            "description": "Recipe steps in order (≤200; `text` 1–5000 characters, `section` ≤200)."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Free-form tags (≤50, each 1–64 characters)."
           },
           "url": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Where the recipe comes from (≤2000 characters)."
           }
         },
         "example": {
+          "cook_minutes": 15,
+          "course": [
+            "Main"
+          ],
+          "cuisine": "Italian",
           "default_servings": 2,
+          "diets": [],
+          "difficulty": "easy",
+          "image_url": "https://example.com/carbonara.jpg",
           "ingredients": [
             {
               "amount": 200,
@@ -4312,22 +4880,47 @@
             {
               "amount": 100,
               "item_name": "Guanciale",
+              "section": "For the sauce",
               "unit": "g"
             },
             {
               "amount": 2,
               "item_name": "Eggs",
+              "section": "For the sauce",
               "unit": "pcs"
             },
             {
               "amount": 50,
               "item_name": "Pecorino",
               "note": "grated",
+              "section": "For the sauce",
               "unit": "g"
             }
           ],
           "name": "Spaghetti carbonara",
-          "notes": "Cook the pasta, fry the guanciale, mix eggs and cheese off the heat.",
+          "notes": "Use guanciale if you can get it.",
+          "prep_minutes": 10,
+          "steps": [
+            {
+              "text": "Boil the spaghetti in salted water until al dente."
+            },
+            {
+              "section": "For the sauce",
+              "text": "Whisk the eggs with the grated pecorino."
+            },
+            {
+              "section": "For the sauce",
+              "text": "Fry the guanciale until crisp."
+            },
+            {
+              "section": "To finish",
+              "text": "Mix pasta, guanciale and eggs off the heat."
+            }
+          ],
+          "tags": [
+            "quick",
+            "classic"
+          ],
           "url": "https://example.com/carbonara"
         }
       },
@@ -4927,6 +5520,34 @@
             }
           }
         ]
+      },
+      "RecipeDifficulty": {
+        "type": "string",
+        "description": "How hard a recipe is to cook. (Not named `Difficulty`, which would clash with the\n`MealField::Difficulty` variant in the generated Kotlin.)",
+        "enum": [
+          "easy",
+          "medium",
+          "hard"
+        ]
+      },
+      "RecipeStep": {
+        "type": "object",
+        "description": "One step of a recipe.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Heading of the part of the recipe this step starts or belongs to, e.g. \"For the sauce\"."
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       },
       "RejectCode": {
         "type": "string",

@@ -15,8 +15,8 @@ use serde_json::{Map, Value, json};
 use sqlx::SqliteConnection;
 use tasky_api::{
     CategoryData, ContributionData, Entity, EntityData, EntityKind, ExpenseData, ExpenseKind,
-    ItemAlias, MealIngredientData, Op, OpAction, PlanEntryData, RejectCode, RejectedOp, Seq,
-    StoreData,
+    ItemAlias, MealData, MealIngredientData, Op, OpAction, PlanEntryData, RejectCode, RejectedOp,
+    Seq, StoreData,
 };
 use uuid::Uuid;
 
@@ -454,22 +454,19 @@ async fn validate(
                 check_ref(conn, ctx, *id, EntityKind::PlanEntry).await?;
             }
         }
-        EntityData::Meal(d) => {
-            check_text(&d.name, "name", 200, true)?;
-            check_servings(d.default_servings, "default_servings")?;
-            check_opt_text(&d.notes, "notes", 10_000)?;
-            check_opt_text(&d.url, "url", 2000)?;
-        }
+        EntityData::Meal(d) => validate_meal(d)?,
         EntityData::MealIngredient(MealIngredientData {
             meal_id,
             item_id,
             amount,
             unit,
             note,
+            section,
         }) => {
             check_amount(*amount)?;
             check_opt_text(unit, "unit", 32)?;
             check_opt_text(note, "note", 1000)?;
+            check_opt_text(section, "section", 200)?;
             check_ref(conn, ctx, *meal_id, EntityKind::Meal).await?;
             check_ref(conn, ctx, *item_id, EntityKind::Item).await?;
         }
@@ -549,6 +546,64 @@ async fn validate_expense(
     check_member(conn, ctx, d.paid_by).await?;
     for user in &d.split_among {
         check_member(conn, ctx, *user).await?;
+    }
+    Ok(())
+}
+
+/// Most steps a recipe may have.
+const MAX_STEPS: usize = 200;
+/// Most tags (and courses) a meal may have.
+const MAX_TAGS: usize = 50;
+/// Longest accepted prep or cook time: about 70 days (sourdough starters, curing).
+const MAX_MINUTES: i32 = 100_000;
+
+fn validate_meal(d: &MealData) -> Result<(), OpError> {
+    check_text(&d.name, "name", 200, true)?;
+    check_servings(d.default_servings, "default_servings")?;
+    check_opt_text(&d.notes, "notes", 10_000)?;
+    check_opt_text(&d.url, "url", 2000)?;
+    if d.steps.len() > MAX_STEPS {
+        return reject(
+            RejectCode::Validation,
+            format!("a recipe may have at most {MAX_STEPS} steps"),
+        );
+    }
+    for (i, step) in d.steps.iter().enumerate() {
+        check_text(&step.text, &format!("steps[{i}].text"), 5000, true)?;
+        check_opt_text(&step.section, &format!("steps[{i}].section"), 200)?;
+    }
+    for (minutes, what) in [
+        (d.prep_minutes, "prep_minutes"),
+        (d.cook_minutes, "cook_minutes"),
+    ] {
+        if minutes.is_some_and(|m| !(0..=MAX_MINUTES).contains(&m)) {
+            return reject(
+                RejectCode::Validation,
+                format!("{what} must be between 0 and {MAX_MINUTES}"),
+            );
+        }
+    }
+    check_opt_text(&d.image_url, "image_url", 2000)?;
+    check_labels(&d.tags, "tags")?;
+    check_labels(&d.course, "course")?;
+    check_opt_text(&d.cuisine, "cuisine", 64)?;
+    let mut seen = std::collections::HashSet::with_capacity(d.diets.len());
+    if !d.diets.iter().all(|diet| seen.insert(*diet)) {
+        return reject(RejectCode::Validation, "diets has duplicates");
+    }
+    Ok(())
+}
+
+/// Tags and courses: at most [MAX_TAGS], each 1–64 characters and not blank.
+fn check_labels(labels: &[String], what: &str) -> Result<(), OpError> {
+    if labels.len() > MAX_TAGS {
+        return reject(
+            RejectCode::Validation,
+            format!("{what} may have at most {MAX_TAGS} entries"),
+        );
+    }
+    for label in labels {
+        check_text(label, what, 64, true)?;
     }
     Ok(())
 }
@@ -908,6 +963,19 @@ mod tests {
             (OpAction::SetMeal(MealField::DefaultServings(2)), meal()),
             (OpAction::SetMeal(MealField::Notes(None)), meal()),
             (OpAction::SetMeal(MealField::Url(None)), meal()),
+            (OpAction::SetMeal(MealField::Steps(vec![])), meal()),
+            (OpAction::SetMeal(MealField::PrepMinutes(None)), meal()),
+            (OpAction::SetMeal(MealField::CookMinutes(None)), meal()),
+            (OpAction::SetMeal(MealField::ImageUrl(None)), meal()),
+            (OpAction::SetMeal(MealField::Tags(vec![])), meal()),
+            (OpAction::SetMeal(MealField::Course(vec![])), meal()),
+            (OpAction::SetMeal(MealField::Cuisine(None)), meal()),
+            (OpAction::SetMeal(MealField::Diets(vec![])), meal()),
+            (OpAction::SetMeal(MealField::Difficulty(None)), meal()),
+            (
+                OpAction::SetMealIngredient(MealIngredientField::Section(None)),
+                ingredient(),
+            ),
             (
                 OpAction::SetMealIngredient(MealIngredientField::ItemId(id)),
                 ingredient(),
@@ -995,6 +1063,91 @@ mod tests {
         }
     }
 
+    /// Meals and ingredients stored before API version 3 have no recipe fields.
+    #[test]
+    fn old_meal_json_still_decodes() {
+        let meal = json!({"name": "Pasta", "default_servings": 2, "notes": null, "url": null});
+        let Ok(EntityData::Meal(d)) = to_entity_data(EntityKind::Meal, meal.as_object().unwrap())
+        else {
+            panic!("old meal doesn't decode")
+        };
+        assert_eq!(
+            d,
+            MealData {
+                name: "Pasta".into(),
+                default_servings: 2,
+                ..Default::default()
+            }
+        );
+        let ingredient = json!({"meal_id": Uuid::nil(), "item_id": Uuid::nil(), "amount": 1.0});
+        let Ok(EntityData::MealIngredient(d)) =
+            to_entity_data(EntityKind::MealIngredient, ingredient.as_object().unwrap())
+        else {
+            panic!("old ingredient doesn't decode")
+        };
+        assert_eq!(d.section, None);
+    }
+
+    #[test]
+    fn meal_recipe_fields_are_validated() {
+        let ok = MealData {
+            name: "Pasta".into(),
+            default_servings: 2,
+            steps: vec![RecipeStep {
+                text: "Boil water".into(),
+                section: Some("Pasta".into()),
+            }],
+            prep_minutes: Some(0),
+            cook_minutes: Some(20),
+            tags: vec!["quick".into()],
+            course: vec!["Main".into()],
+            diets: vec![Diet::Vegetarian, Diet::Vegan],
+            difficulty: Some(RecipeDifficulty::Easy),
+            ..Default::default()
+        };
+        assert!(validate_meal(&ok).is_ok());
+        let bad: Vec<MealData> = vec![
+            MealData {
+                steps: vec![RecipeStep {
+                    text: "  ".into(),
+                    section: None,
+                }],
+                ..ok.clone()
+            },
+            MealData {
+                prep_minutes: Some(-1),
+                ..ok.clone()
+            },
+            MealData {
+                cook_minutes: Some(MAX_MINUTES + 1),
+                ..ok.clone()
+            },
+            MealData {
+                tags: vec!["".into()],
+                ..ok.clone()
+            },
+            MealData {
+                course: vec!["x".repeat(65)],
+                ..ok.clone()
+            },
+            MealData {
+                diets: vec![Diet::Vegan, Diet::Vegan],
+                ..ok.clone()
+            },
+            MealData {
+                cuisine: Some("x".repeat(65)),
+                ..ok.clone()
+            },
+            MealData {
+                image_url: Some("x".repeat(2001)),
+                ..ok.clone()
+            },
+        ];
+        for meal in bad {
+            assert!(validate_meal(&meal).is_err(), "{meal:?}");
+        }
+    }
+
     fn category() -> EntityData {
         EntityData::Category(CategoryData {
             name: "c".into(),
@@ -1047,8 +1200,7 @@ mod tests {
         EntityData::Meal(MealData {
             name: "m".into(),
             default_servings: 2,
-            notes: None,
-            url: None,
+            ..Default::default()
         })
     }
     fn ingredient() -> EntityData {
@@ -1058,6 +1210,7 @@ mod tests {
             amount: None,
             unit: None,
             note: None,
+            section: None,
         })
     }
     fn expense() -> EntityData {

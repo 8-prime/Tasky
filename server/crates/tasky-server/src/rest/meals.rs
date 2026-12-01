@@ -10,8 +10,8 @@ use axum::{
 use serde_json::Value;
 use sqlx::SqliteConnection;
 use tasky_api::{
-    EntityData, EntityKind, MealData, MealField, MealIngredientData, MealIngredientField, OpAction,
-    PlanEntryData, PlanEntryField,
+    Diet, EntityData, EntityKind, MealData, MealField, MealIngredientData, MealIngredientField,
+    OpAction, PlanEntryData, PlanEntryField, RecipeStep,
     rest::{CreatedMeals, Ingredient, Meal, MealUpdate, NewIngredient, NewMeal, NewMeals},
 };
 use uuid::Uuid;
@@ -52,6 +52,7 @@ async fn load(
             amount: d.amount,
             unit: d.unit,
             note: d.note,
+            section: d.section,
         });
     }
     let mut meals: Vec<Meal> = meals
@@ -62,6 +63,15 @@ async fn load(
             default_servings: d.default_servings,
             notes: d.notes,
             url: d.url,
+            steps: d.steps,
+            prep_minutes: d.prep_minutes,
+            cook_minutes: d.cook_minutes,
+            image_url: d.image_url,
+            tags: d.tags,
+            course: d.course,
+            cuisine: d.cuisine,
+            diets: d.diets,
+            difficulty: d.difficulty,
             ingredients: ingredients.remove(&id).unwrap_or_default(),
         })
         .collect();
@@ -190,12 +200,54 @@ async fn create_meal(w: &mut Writer<'_>, input: NewMeal, what: &str) -> AppResul
         default_servings: input.default_servings,
         notes: clean(input.notes),
         url: clean(input.url),
+        steps: clean_steps(input.steps),
+        prep_minutes: input.prep_minutes,
+        cook_minutes: input.cook_minutes,
+        image_url: clean(input.image_url),
+        tags: clean_labels(input.tags),
+        course: clean_labels(input.course),
+        cuisine: clean(input.cuisine),
+        diets: dedup_diets(input.diets),
+        difficulty: input.difficulty,
     });
     let meal_id = w.create(data, what).await?;
     for (i, ingredient) in input.ingredients.into_iter().enumerate() {
         add_ingredient(w, meal_id, ingredient, &format!("{what}: ingredient [{i}]")).await?;
     }
     Ok(meal_id)
+}
+
+/// Trims step texts and sections. Blank texts are left for validation to refuse.
+fn clean_steps(steps: Vec<RecipeStep>) -> Vec<RecipeStep> {
+    steps
+        .into_iter()
+        .map(|s| RecipeStep {
+            text: s.text.trim().to_owned(),
+            section: clean(s.section),
+        })
+        .collect()
+}
+
+/// Trims tags / courses and drops blank and repeated ones.
+fn clean_labels(labels: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(labels.len());
+    for label in labels {
+        let label = label.trim();
+        if !label.is_empty() && !out.iter().any(|l| l == label) {
+            out.push(label.to_owned());
+        }
+    }
+    out
+}
+
+fn dedup_diets(diets: Vec<Diet>) -> Vec<Diet> {
+    let mut out = Vec::with_capacity(diets.len());
+    for diet in diets {
+        if !out.contains(&diet) {
+            out.push(diet);
+        }
+    }
+    out
 }
 
 fn check_ingredient_count(ingredients: &[NewIngredient], what: &str) -> AppResult<()> {
@@ -223,6 +275,7 @@ async fn add_ingredient(
         amount: input.amount,
         unit,
         note: clean(input.note),
+        section: clean(input.section),
     });
     w.create(data, what).await?;
     Ok(())
@@ -232,9 +285,11 @@ async fn add_ingredient(
 #[utoipa::path(
     patch, path = "/api/v1/households/{household_id}/meals/{meal_id}", tag = "meals",
     summary = "Update a meal",
-    description = "Only the fields sent change; `null` clears `notes` / `url`. `ingredients` \
-replaces the whole list: ingredients whose item is no longer listed are deleted, new ones are \
-added, and the rest are updated in place (matched by item).",
+    description = "Only the fields sent change; `null` clears an optional field (`notes`, `url`, \
+`prep_minutes`, `cook_minutes`, `image_url`, `cuisine`, `difficulty`). `steps`, `tags`, `course` and \
+`diets` are replaced as a whole (`[]` clears them). `ingredients` replaces the whole list: \
+ingredients whose item is no longer listed are deleted, new ones are added, and the rest are \
+updated in place (matched by item).",
     security(("bearer" = [])),
     params(
         ("household_id" = Uuid, Path, description = "Household ID"),
@@ -279,6 +334,51 @@ pub async fn update(
     {
         sets.push(MealField::Url(url));
     }
+    if let Some(steps) = input.steps.map(clean_steps)
+        && steps != cur.steps
+    {
+        sets.push(MealField::Steps(steps));
+    }
+    if let Some(minutes) = input.prep_minutes
+        && minutes != cur.prep_minutes
+    {
+        sets.push(MealField::PrepMinutes(minutes));
+    }
+    if let Some(minutes) = input.cook_minutes
+        && minutes != cur.cook_minutes
+    {
+        sets.push(MealField::CookMinutes(minutes));
+    }
+    if let Some(image_url) = input.image_url.map(clean)
+        && image_url != cur.image_url
+    {
+        sets.push(MealField::ImageUrl(image_url));
+    }
+    if let Some(tags) = input.tags.map(clean_labels)
+        && tags != cur.tags
+    {
+        sets.push(MealField::Tags(tags));
+    }
+    if let Some(course) = input.course.map(clean_labels)
+        && course != cur.course
+    {
+        sets.push(MealField::Course(course));
+    }
+    if let Some(cuisine) = input.cuisine.map(clean)
+        && cuisine != cur.cuisine
+    {
+        sets.push(MealField::Cuisine(cuisine));
+    }
+    if let Some(diets) = input.diets.map(dedup_diets)
+        && diets != cur.diets
+    {
+        sets.push(MealField::Diets(diets));
+    }
+    if let Some(difficulty) = input.difficulty
+        && difficulty != cur.difficulty
+    {
+        sets.push(MealField::Difficulty(difficulty));
+    }
     for set in sets {
         w.apply(meal_id, OpAction::SetMeal(set), "meal").await?;
     }
@@ -311,6 +411,7 @@ async fn replace_ingredients(
         let what = format!("ingredient [{i}]");
         let unit = clean(input.unit);
         let note = clean(input.note);
+        let section = clean(input.section);
         let (item_id, _) = w
             .resolve_item(&input.item_name, unit.clone(), None, &what)
             .await?;
@@ -321,6 +422,7 @@ async fn replace_ingredients(
                 amount: input.amount,
                 unit,
                 note,
+                section,
             });
             w.create(data, &what).await?;
             continue;
@@ -335,6 +437,9 @@ async fn replace_ingredients(
         }
         if note != cur.note {
             sets.push(MealIngredientField::Note(note));
+        }
+        if section != cur.section {
+            sets.push(MealIngredientField::Section(section));
         }
         for set in sets {
             w.apply(id, OpAction::SetMealIngredient(set), &what).await?;

@@ -122,6 +122,9 @@ class VersionCheckTest {
 
     @Test
     fun evaluatesVersions() {
+        // API version 3: recipe fields. A version 2 server doesn't know them.
+        assertEquals(3, ApiVersions.APP)
+        assertEquals(Compatibility.ServerOutdated, ApiVersions.evaluate(2, 2))
         assertEquals(Compatibility.Ok, ApiVersions.evaluate(ApiVersions.APP, ApiVersions.APP))
         assertEquals(Compatibility.Ok, ApiVersions.evaluate(ApiVersions.APP + 5, ApiVersions.APP))
         assertEquals(Compatibility.AppOutdated, ApiVersions.evaluate(ApiVersions.APP + 1, ApiVersions.APP + 1))
