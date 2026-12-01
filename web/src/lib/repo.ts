@@ -15,7 +15,7 @@ import { snapshot } from './data';
 import type { ProposedContribution } from './domain/mealPlanning';
 import type { ExpenseRow, MealIngredientRow, MealRow, PlanEntryRow } from './domain/rows';
 import type { Hlc } from './sync/hlc';
-import type { LocalStore } from './sync/localStore';
+import type { LocalStore, UndoStep } from './sync/localStore';
 import { normalizeName } from './sync/opApplier';
 import { v7 } from './sync/uuids';
 
@@ -49,6 +49,16 @@ export interface ExpenseInput {
   note?: string;
 }
 
+/**
+ * What undoes a destructive edit (see [Repository.undo]). [count] is how many things were
+ * removed, for the message.
+ */
+export interface Undo {
+  readonly steps: UndoStep[];
+  readonly count: number;
+  readonly afterUndo?: () => void;
+}
+
 const sameSet = (a: string[], b: string[]) => a.length === b.length && new Set(a).size === new Set([...a, ...b]).size;
 
 /**
@@ -79,9 +89,25 @@ export class Repository {
   }
 
   private commit(ops: Op[]): void {
-    if (ops.length === 0) return;
-    this.store.commit(ops);
+    this.undoable(ops);
+  }
+
+  /** Commits [ops] and returns what undoes them, or undefined if there was nothing to do. */
+  private undoable(ops: Op[], count = 0, afterUndo?: () => void): Undo | undefined {
+    if (ops.length === 0) return undefined;
+    const steps = this.store.commit(ops);
     this.onEdit();
+    return { steps, count, afterUndo };
+  }
+
+  /**
+   * Reverts a destructive edit. Deleted entities are created again and changed fields get their
+   * old values back, all with new clocks, so the undo syncs like any other edit and wins over
+   * the delete on every device.
+   */
+  undo(undo: Undo): void {
+    this.commit(undo.steps.map(([id, action]) => this.op(id, action)));
+    undo.afterUndo?.();
   }
 
   // ---------- items ----------
@@ -139,11 +165,11 @@ export class Repository {
    * Deletes a category. Items that were put in it by hand go back to automatic. Store layouts
    * may keep its id; it's skipped when shown and dropped the next time the layout is edited.
    */
-  deleteCategory(id: string): void {
+  deleteCategory(id: string): Undo | undefined {
     const ops = [...this.db.items.values()]
       .filter((i) => i.category_id === id)
       .map((i) => this.op(i.id, { type: 'set_item', value: { type: 'category_id', value: undefined } }));
-    this.commit([...ops, this.delete(id, EntityKind.Category)]);
+    return this.undoable([...ops, this.delete(id, EntityKind.Category)]);
   }
 
   // ---------- stores ----------
@@ -184,8 +210,8 @@ export class Repository {
     this.setStoreOrder(storeId, order);
   }
 
-  deleteStore(id: string): void {
-    this.commit([this.delete(id, EntityKind.Store)]);
+  deleteStore(id: string): Undo | undefined {
+    return this.undoable([this.delete(id, EntityKind.Store)]);
   }
 
   // ---------- lists ----------
@@ -201,9 +227,9 @@ export class Repository {
   }
 
   /** Deletes a list together with its contributions and checklist entries. */
-  deleteList(id: string): void {
+  deleteList(id: string): Undo | undefined {
     const db = this.db;
-    this.commit([
+    return this.undoable([
       ...db.contributions.filter((c) => c.list_id === id).map((c) => this.delete(c.id, EntityKind.Contribution)),
       ...db.listEntries.filter((e) => e.list_id === id).map((e) => this.delete(e.id, EntityKind.ListEntry)),
       this.delete(id, EntityKind.List),
@@ -234,13 +260,17 @@ export class Repository {
     this.commit([this.op(id, { type: 'set_list_entry', value: { type: 'text', value: text.trim() } })]);
   }
 
-  deleteEntry(id: string): void {
-    this.commit([this.delete(id, EntityKind.ListEntry)]);
+  deleteEntry(id: string): Undo | undefined {
+    return this.undoable([this.delete(id, EntityKind.ListEntry)]);
   }
 
   /** "Clear checked" for a checklist: deletes its checked entries. */
-  clearCheckedEntries(listId: string): void {
-    this.commit(this.db.listEntries.filter((e) => e.list_id === listId && e.checked).map((e) => this.delete(e.id, EntityKind.ListEntry)));
+  clearCheckedEntries(listId: string): Undo | undefined {
+    const checked = this.db.listEntries.filter((e) => e.list_id === listId && e.checked);
+    return this.undoable(
+      checked.map((e) => this.delete(e.id, EntityKind.ListEntry)),
+      checked.length,
+    );
   }
 
   // ---------- grocery lists ----------
@@ -287,16 +317,16 @@ export class Repository {
   }
 
   /** Removes a line: deletes all of its active contributions. */
-  removeLine(listId: string, itemId: string): void {
-    this.commit(this.lineContributions(listId, itemId).map((c) => this.delete(c.id, EntityKind.Contribution)));
+  removeLine(listId: string, itemId: string): Undo | undefined {
+    return this.undoable(this.lineContributions(listId, itemId).map((c) => this.delete(c.id, EntityKind.Contribution)));
   }
 
-  /** Archives all purchased contributions of the list. */
-  clearChecked(listId: string): void {
-    this.commit(
-      this.db.contributions
-        .filter((c) => c.list_id === listId && !c.archived && c.purchased)
-        .map((c) => this.op(c.id, { type: 'set_contribution', value: { type: 'archived', value: true } })),
+  /** Archives all purchased contributions of the list. [Undo.count] is the number of lines. */
+  clearChecked(listId: string): Undo | undefined {
+    const purchased = this.db.contributions.filter((c) => c.list_id === listId && !c.archived && c.purchased);
+    return this.undoable(
+      purchased.map((c) => this.op(c.id, { type: 'set_contribution', value: { type: 'archived', value: true } })),
+      new Set(purchased.map((c) => c.item_id)).size,
     );
   }
 
@@ -322,7 +352,7 @@ export class Repository {
    * Deletes a meal and its ingredients. Plan entries that used it keep its name as free text,
    * so the plan still reads correctly.
    */
-  deleteMeal(meal: MealRow): void {
+  deleteMeal(meal: MealRow): Undo | undefined {
     const db = this.db;
     const ops: Op[] = [];
     for (const e of db.planEntries.filter((p) => p.meal_id === meal.id)) {
@@ -331,7 +361,7 @@ export class Repository {
     }
     for (const i of db.ingredientsByMeal.get(meal.id) ?? []) ops.push(this.delete(i.id, EntityKind.MealIngredient));
     ops.push(this.delete(meal.id, EntityKind.Meal));
-    this.commit(ops);
+    return this.undoable(ops);
   }
 
   addIngredient(mealId: string, itemName: string, amount: number | undefined, unit: string | undefined, note?: string): void {
@@ -353,8 +383,8 @@ export class Repository {
     this.commit(ops);
   }
 
-  deleteIngredient(id: string): void {
-    this.commit([this.delete(id, EntityKind.MealIngredient)]);
+  deleteIngredient(id: string): Undo | undefined {
+    return this.undoable([this.delete(id, EntityKind.MealIngredient)]);
   }
 
   // ---------- plan ----------
@@ -397,8 +427,8 @@ export class Repository {
   }
 
   /** Deletes a plan entry and its contributions that aren't purchased yet. */
-  deletePlanEntry(id: string): void {
-    this.commit([
+  deletePlanEntry(id: string): Undo | undefined {
+    return this.undoable([
       ...this.db.contributions.filter((c) => c.plan_entry_id === id && !c.purchased).map((c) => this.delete(c.id, EntityKind.Contribution)),
       this.delete(id, EntityKind.PlanEntry),
     ]);
@@ -482,7 +512,7 @@ export class Repository {
     this.commit(ops);
   }
 
-  deleteExpense(id: string): void {
-    this.commit([this.delete(id, EntityKind.Expense)]);
+  deleteExpense(id: string): Undo | undefined {
+    return this.undoable([this.delete(id, EntityKind.Expense)]);
   }
 }

@@ -2,6 +2,7 @@ package dev.tasky.android.ui.expenses
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.tasky.android.R
 import dev.tasky.android.data.SessionStore
 import dev.tasky.android.data.TaskyRepository
 import dev.tasky.android.data.db.ExpenseRow
@@ -9,6 +10,8 @@ import dev.tasky.android.data.db.MemberRow
 import dev.tasky.android.domain.Expenses
 import dev.tasky.android.domain.Money
 import dev.tasky.android.domain.Transfer
+import dev.tasky.android.ui.UndoController
+import dev.tasky.android.ui.UndoMessage
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -49,7 +52,11 @@ data class ExpensesState(
     val isEmpty get() = loaded && months.isEmpty()
 }
 
-class ExpensesViewModel(private val repo: TaskyRepository, private val sessions: SessionStore) : ViewModel() {
+class ExpensesViewModel(
+    private val repo: TaskyRepository,
+    private val sessions: SessionStore,
+    private val undo: UndoController = UndoController(repo),
+) : ViewModel() {
     val state: StateFlow<ExpensesState> = combine(repo.queries.expenses(), repo.queries.members()) { expenses, members ->
         build(expenses, members, sessions.current?.userId)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ExpensesState())
@@ -70,7 +77,10 @@ class ExpensesViewModel(private val repo: TaskyRepository, private val sessions:
             }
         }
 
-    fun delete(expense: ExpenseRow) = viewModelScope.launch { repo.deleteExpense(expense.id) }
+    fun delete(expense: ExpenseRow) = viewModelScope.launch {
+        val message = if (expense.isSettlement) UndoMessage.Text(R.string.undo_deleted_payment) else UndoMessage.deleted(expense.description)
+        undo.offer(message, repo.deleteExpense(expense.id))
+    }
 
     companion object {
         /** Expenses arrive newest first (by date, then creation). */

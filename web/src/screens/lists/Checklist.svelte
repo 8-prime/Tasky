@@ -4,6 +4,7 @@
   import type { ListEntryRow, ListRow } from '../../lib/domain/rows';
   import { checklistText } from '../../lib/domain/shareText';
   import { copyText } from '../../lib/clipboard';
+  import { clearedText } from '../../lib/toasts.svelte';
   import ListHeader from './ListHeader.svelte';
 
   let { list, onrename, ondelete }: { list: ListRow; onrename: () => void; ondelete: () => void } = $props();
@@ -22,6 +23,11 @@
     if (!draft.trim()) return;
     app.repo.addEntry(list.id, draft);
     draft = '';
+  }
+
+  function clearChecked() {
+    const undo = app.repo.clearCheckedEntries(list.id);
+    app.offerUndo(clearedText(undo?.count ?? 0), undo);
   }
 
   function startEdit(entry: ListEntryRow) {
@@ -77,14 +83,14 @@
             </button>
             <button class="icon-btn" type="button" onclick={() => startEdit(entry)} title="Edit entry"><Icon name="edit" size={18} label="Edit entry" /></button>
           {/if}
-          <button class="icon-btn danger" type="button" onclick={() => app.repo.deleteEntry(entry.id)} title="Delete"><Icon name="trash" size={18} label="Delete" /></button>
+          <button class="icon-btn danger" type="button" onclick={() => app.offerUndo(`Deleted “${entry.text}”`, app.repo.deleteEntry(entry.id))} title="Delete"><Icon name="trash" size={18} label="Delete" /></button>
         </li>
       {/each}
     </ul>
     {#if checkedCount > 0}
       <div class="row footer">
         <span class="muted small grow">Checked ({checkedCount})</span>
-        <button class="btn" type="button" onclick={() => app.repo.clearCheckedEntries(list.id)}>Clear checked</button>
+        <button class="btn" type="button" onclick={clearChecked}>Clear checked</button>
       </div>
     {/if}
   {/if}

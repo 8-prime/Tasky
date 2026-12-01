@@ -156,4 +156,43 @@ class OpApplierTest {
         org.junit.Assert.assertEquals("hi", edited.value.body)
         org.junit.Assert.assertEquals(dev.tasky.api.ListKind.Note, edited.value.kind)
     }
+
+    @Test
+    fun inverseOfDeleteRecreatesAndOfCreateDeletes() {
+        assertEquals(OpAction.Create(milk), OpApplier.inverse(milk, OpAction.Delete(EntityKind.Item)))
+        assertNull("nothing to bring back", OpApplier.inverse(null, OpAction.Delete(EntityKind.Item)))
+        assertEquals(OpAction.Delete(EntityKind.Item), OpApplier.inverse(null, OpAction.Create(milk)))
+    }
+
+    @Test
+    fun inverseOfAFieldWriteRestoresTheOldValue() {
+        assertEquals(
+            OpAction.SetItem(ItemField.Name("Milk")),
+            OpApplier.inverse(milk, OpAction.SetItem(ItemField.Name("Oat milk"))),
+        )
+        // Null and default-valued fields are restored too.
+        assertEquals(
+            OpAction.SetItem(ItemField.CategoryId(null)),
+            OpApplier.inverse(milk, OpAction.SetItem(ItemField.CategoryId("c"))),
+        )
+        assertEquals(
+            OpAction.SetContribution(ContributionField.Archived(false)),
+            OpApplier.inverse(contribution(purchased = true), OpAction.SetContribution(ContributionField.Archived(true))),
+        )
+        assertNull(OpApplier.inverse(null, OpAction.SetItem(ItemField.Name("x"))))
+    }
+
+    @Test
+    fun applyingTheInversesInReverseRestoresTheState() {
+        val actions = listOf(
+            OpAction.SetContribution(ContributionField.Purchased(true)),
+            OpAction.SetContribution(ContributionField.Archived(true)),
+            OpAction.Delete(EntityKind.Contribution),
+        )
+        val before = contribution()
+        var state: EntityData? = before
+        val undo = actions.map { a -> OpApplier.inverse(state, a)!!.also { state = OpApplier.apply(state, a, "me") } }
+        assertNull(state)
+        assertEquals(before, undo.asReversed().fold(state) { s, a -> OpApplier.apply(s, a, "me") })
+    }
 }

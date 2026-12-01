@@ -11,6 +11,9 @@ import dev.tasky.android.domain.CategoryIndex
 import dev.tasky.android.domain.CategoryGroup
 import dev.tasky.android.domain.ListLine
 import dev.tasky.android.domain.ShoppingList
+import dev.tasky.android.R
+import dev.tasky.android.ui.UndoController
+import dev.tasky.android.ui.UndoMessage
 import dev.tasky.api.ListKind
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,7 +52,10 @@ data class ShoppingListState(
 const val DEFAULT_LIST_NAME = "Groceries"
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class ShoppingListViewModel(private val repo: TaskyRepository) : ViewModel() {
+class ShoppingListViewModel(
+    private val repo: TaskyRepository,
+    private val undo: UndoController = UndoController(repo),
+) : ViewModel() {
     private val q = repo.queries
     private val selectedId = MutableStateFlow<String?>(null)
 
@@ -120,9 +126,13 @@ class ShoppingListViewModel(private val repo: TaskyRepository) : ViewModel() {
 
     fun clearChecked() = launch {
         val list = state.value.list ?: return@launch
-        if (list.isChecklist) repo.clearCheckedEntries(list.id) else repo.clearChecked(list.id)
+        val done = if (list.isChecklist) repo.clearCheckedEntries(list.id) else repo.clearChecked(list.id)
+        undo.offer(UndoMessage.Count(R.plurals.undo_cleared, done?.count ?: 0), done)
     }
-    fun removeLine(line: ListLine) = launch { state.value.list?.id?.let { repo.removeLine(it, line.itemId) } }
+    fun removeLine(line: ListLine) = launch {
+        val listId = state.value.list?.id ?: return@launch
+        undo.offer(UndoMessage.deleted(line.name), repo.removeLine(listId, line.itemId))
+    }
     fun updateItem(id: String, name: String, categoryId: String?, defaultUnit: String?) =
         launch { repo.updateItem(id, name, categoryId, defaultUnit) }
 
@@ -140,14 +150,15 @@ class ShoppingListViewModel(private val repo: TaskyRepository) : ViewModel() {
     fun addEntry(text: String) = launch { state.value.list?.id?.let { repo.addEntry(it, text) } }
     fun toggleEntry(entry: ListEntryRow) = launch { repo.setEntryChecked(entry.id, !entry.checked) }
     fun editEntry(entry: ListEntryRow, text: String) = launch { if (text.isNotBlank()) repo.setEntryText(entry.id, text) }
-    fun deleteEntry(entry: ListEntryRow) = launch { repo.deleteEntry(entry.id) }
+    fun deleteEntry(entry: ListEntryRow) = launch { undo.offer(UndoMessage.deleted(entry.text), repo.deleteEntry(entry.id)) }
 
     // Notes
     fun saveNote(listId: String, text: String) = launch { repo.setNoteBody(listId, text) }
     fun renameList(name: String) = launch { state.value.list?.id?.let { repo.renameList(it, name) } }
     fun deleteList() = launch {
         val list = state.value.list ?: return@launch
-        repo.deleteList(list.id)
+        val done = repo.deleteList(list.id)
         selectedId.value = null
+        undo.offer(UndoMessage.deleted(list.name), done) { selectedId.value = list.id }
     }
 }

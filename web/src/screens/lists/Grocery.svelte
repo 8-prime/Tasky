@@ -12,11 +12,17 @@
   import { format, formatAmount, parseAmount } from '../../lib/domain/units';
   import { link } from '../../lib/router.svelte';
   import { normalizeName } from '../../lib/sync/opApplier';
+  import { clearedText } from '../../lib/toasts.svelte';
   import ListHeader from './ListHeader.svelte';
 
   let { list, onrename, ondelete }: { list: ListRow; onrename: () => void; ondelete: () => void } = $props();
 
   const db = $derived(app.db);
+
+  function clearChecked() {
+    const undo = app.repo.clearChecked(list.id);
+    app.offerUndo(clearedText(undo?.count ?? 0), undo);
+  }
   const store = $derived(db.stores.find((s) => s.id === app.selectedStoreId));
   const lines = $derived(
     buildLines(
@@ -146,7 +152,7 @@
         <section>
           <div class="row">
             <h3 class="grow">Checked ({checked.length})</h3>
-            <button class="btn" type="button" onclick={() => app.repo.clearChecked(list.id)}>Clear checked</button>
+            <button class="btn" type="button" onclick={clearChecked}>Clear checked</button>
           </div>
           <ul class="card">
             {#each checked as line (line.itemId)}
@@ -186,7 +192,7 @@
       {#if text}<p class="contribution" class:done={c.purchased}>{text}</p>{/if}
     {/each}
     {#snippet actions()}
-      <button type="button" class="btn danger" onclick={() => { app.repo.removeLine(list.id, l.itemId); openLine = undefined; }}>Remove from list</button>
+      <button type="button" class="btn danger" onclick={() => { app.offerUndo(`Deleted “${l.name}”`, app.repo.removeLine(list.id, l.itemId)); openLine = undefined; }}>Remove from list</button>
       <span class="grow"></span>
       <button type="button" class="btn" onclick={() => startEditItem(l.itemId)}>Edit item</button>
       <button type="button" class="btn filled" onclick={() => (openLine = undefined)}>Close</button>

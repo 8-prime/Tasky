@@ -42,15 +42,9 @@
     app.toast('Meal saved');
   }
 
-  async function remove() {
-    const ok = await dialogs.confirm({
-      title: `Delete “${meal.name}”?`,
-      text: 'Its ingredients are deleted too. Planned entries keep the meal’s name.',
-    });
-    if (ok) {
-      app.repo.deleteMeal(meal);
-      router.navigate('/meals', { replace: true });
-    }
+  function remove() {
+    app.offerUndo(`Deleted “${meal.name}”`, app.repo.deleteMeal(meal));
+    router.navigate('/meals', { replace: true });
   }
 
   const ingredients = $derived(app.db.ingredientsByMeal.get(meal.id) ?? []);
@@ -137,7 +131,7 @@
           <span class="grow">{itemName(i.item_id)}{#if i.note}<span class="muted small">{` · ${i.note}`}</span>{/if}</span>
           <span class="amount">{formatAmount(i.amount, i.unit)}</span>
           <button class="icon-btn" type="button" onclick={() => startEdit(i)} title="Edit ingredient"><Icon name="edit" size={18} label="Edit ingredient" /></button>
-          <button class="icon-btn danger" type="button" onclick={() => app.repo.deleteIngredient(i.id)} title="Delete"><Icon name="trash" size={18} label="Delete ingredient" /></button>
+          <button class="icon-btn danger" type="button" onclick={() => app.offerUndo(`Deleted “${itemName(i.item_id)}”`, app.repo.deleteIngredient(i.id))} title="Delete"><Icon name="trash" size={18} label="Delete ingredient" /></button>
         </li>
       {/each}
     </ul>
