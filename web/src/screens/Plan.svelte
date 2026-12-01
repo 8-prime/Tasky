@@ -2,10 +2,11 @@
   import { MealSlot } from '../lib/api/tasky-api';
   import { app } from '../lib/app.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import MealImage from '../lib/components/MealImage.svelte';
   import { addDays, formatDay, isValidDate, today, weekDays, weekStart } from '../lib/domain/dates';
   import { servings } from '../lib/domain/mealPlanning';
   import type { PlanEntryRow } from '../lib/domain/rows';
-  import { router } from '../lib/router.svelte';
+  import { link, router } from '../lib/router.svelte';
   import AddToListDialog from './plan/AddToListDialog.svelte';
   import EntryDialog from './plan/EntryDialog.svelte';
 
@@ -79,13 +80,27 @@
         <div class="cell" role="cell" class:today={day === today()}>
           <span class="mobile-label">{formatDay(day)} · {s.label}</span>
           {#each cell(day, s.slot) as e (e.id)}
-            <button class="entry" type="button" onclick={() => (editing = { entry: e, date: e.date, slot: e.slot })}>
-              <span class="title">{title(e)}</span>
+            {@const meal = e.meal_id ? db.mealsById.get(e.meal_id) : undefined}
+            {@const n = servings(e, app.members.length)}
+            <div class="entry" class:with-meal={!!meal}>
+              {#if meal}
+                <a class="open" href="/meals/{meal.id}?entry={e.id}&servings={n}" onclick={link} title="Open the recipe for {n} {n === 1 ? 'serving' : 'servings'}">
+                  <span class="thumb"><MealImage url={meal.image_url} name={meal.name} size="small" /></span>
+                  <span class="title">{title(e)}</span>
+                </a>
+              {:else}
+                <button class="open" type="button" onclick={() => (editing = { entry: e, date: e.date, slot: e.slot })}>
+                  <span class="title">{title(e)}</span>
+                </button>
+              {/if}
               <span class="meta">
-                {e.owner_user_id ? app.name(e.owner_user_id) : 'Household'} · {servings(e, app.members.length)}×
+                {e.owner_user_id ? app.name(e.owner_user_id) : 'Household'} · {n}×
                 {#if (onList.get(e.id) ?? 0) > 0}<span class="chip accent">on list</span>{/if}
+                <button class="edit" type="button" onclick={() => (editing = { entry: e, date: e.date, slot: e.slot })} title="Edit planned meal">
+                  <Icon name="edit" size={14} label="Edit planned meal" />
+                </button>
               </span>
-            </button>
+            </div>
           {/each}
           <button class="add" type="button" onclick={() => (editing = { date: day, slot: s.slot })} title="Add {s.label.toLowerCase()} on {formatDay(day)}">
             <Icon name="plus" size={16} label="Add {s.label.toLowerCase()} on {formatDay(day)}" />
@@ -178,15 +193,57 @@
     background: var(--surface-2);
     border-radius: var(--radius-sm);
     padding: 0.35rem 0.5rem;
-    cursor: pointer;
   }
   .entry:hover {
     border-color: var(--primary);
   }
+  .open {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    border: 0;
+    background: none;
+    padding: 0;
+    text-align: left;
+    color: var(--text);
+    text-decoration: none;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .open:hover .title {
+    text-decoration: underline;
+  }
+  .with-meal .open {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.3rem;
+  }
+  .thumb {
+    height: 2.75rem;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .edit {
+    margin-left: auto;
+    display: inline-grid;
+    place-items: center;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    border-radius: 999px;
+    width: 1.5rem;
+    height: 1.5rem;
+    cursor: pointer;
+  }
+  .edit:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
   .title {
     font-weight: 600;
     font-size: 0.9rem;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    hyphens: auto;
   }
   .meta {
     font-size: 0.75rem;

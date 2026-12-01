@@ -90,8 +90,10 @@ fn cache_control(path: &str) -> &'static str {
     }
 }
 
+// Meal pictures are links to other sites (the server stores no images), so images may come
+// from anywhere; they're requested without a referrer (`referrerpolicy="no-referrer"`).
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-                   img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
+                   img-src 'self' data: https: http:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
                    frame-ancestors 'none'";
 
 /// Fallback for every request no route matched.

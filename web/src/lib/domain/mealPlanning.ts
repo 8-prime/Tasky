@@ -63,3 +63,34 @@ export function propose(
     });
   });
 }
+
+/**
+ * Contributions for cooking [meal] on its own (not from a plan entry), scaled to [n] servings.
+ * They have no plan entry, so [newId] gives each a fresh id and adding twice adds twice.
+ */
+export function proposeForMeal(
+  meal: MealRow,
+  ingredients: MealIngredientRow[],
+  items: Map<string, ItemRow>,
+  n: number,
+  newId: () => string,
+): ProposedContribution[] {
+  return ingredients.flatMap((ing) => {
+    const item = items.get(ing.item_id);
+    if (!item) return [];
+    return [
+      {
+        id: newId(),
+        planEntryId: '',
+        ingredientId: ing.id,
+        itemId: ing.item_id,
+        itemName: item.name,
+        amount: ing.amount == null ? undefined : (ing.amount * n) / Math.max(meal.default_servings, 1),
+        unit: ing.unit && ing.unit.trim() !== '' ? ing.unit : item.default_unit,
+        note: ing.note,
+        mealName: meal.name,
+        date: '',
+      },
+    ];
+  });
+}

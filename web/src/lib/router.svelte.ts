@@ -12,12 +12,13 @@ class Router {
     this.query = new URLSearchParams(location.search);
   }
 
-  navigate(to: string, opts: { replace?: boolean } = {}) {
+  /** [keepScroll] for changes within the same page, like filters kept in the query. */
+  navigate(to: string, opts: { replace?: boolean; keepScroll?: boolean } = {}) {
     if (to === location.pathname + location.search) return;
     if (opts.replace) history.replaceState(null, '', to);
     else history.pushState(null, '', to);
     this.sync();
-    window.scrollTo(0, 0);
+    if (!opts.keepScroll) window.scrollTo(0, 0);
   }
 
   /** Path segments: `/lists/abc` → `['lists', 'abc']`. */

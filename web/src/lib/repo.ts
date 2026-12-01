@@ -6,6 +6,7 @@ import {
   type EntityData,
   type ExpenseData,
   type ExpenseField,
+  type MealIngredientField,
   type MealSlot,
   type Op,
   type OpAction,
@@ -13,6 +14,7 @@ import {
 } from './api/tasky-api';
 import { snapshot } from './data';
 import type { ProposedContribution } from './domain/mealPlanning';
+import { emptyDraft, ingredientChanges, mealChanges, mealData, type IngredientValues, type MealDraft } from './domain/recipe';
 import type { ExpenseRow, MealIngredientRow, MealRow, PlanEntryRow } from './domain/rows';
 import type { Hlc } from './sync/hlc';
 import type { LocalStore, UndoStep } from './sync/localStore';
@@ -338,14 +340,62 @@ export class Repository {
     return id;
   }
 
-  updateMeal(cur: MealRow, name: string, defaultServings: number, notes?: string, url?: string): void {
-    const set = (value: Extract<OpAction, { type: 'set_meal' }>['value']) => this.op(cur.id, { type: 'set_meal', value });
-    const ops: Op[] = [];
-    if (name.trim() !== cur.name) ops.push(set({ type: 'name', value: name.trim() }));
-    if (defaultServings !== cur.default_servings) ops.push(set({ type: 'default_servings', value: defaultServings }));
-    if (clean(notes) !== cur.notes) ops.push(set({ type: 'notes', value: clean(notes) }));
-    if (clean(url) !== cur.url) ops.push(set({ type: 'url', value: clean(url) }));
+  /** Creates a meal with its recipe and ingredients from the editor form. Returns its id. */
+  createMealFromDraft(draft: MealDraft): string {
+    const id = v7();
+    const ops: Op[] = [this.create(id, { type: 'meal', value: mealData(draft) })];
+    const resolve = this.itemResolver(ops);
+    for (const i of ingredientChanges(emptyDraft(), draft).added) ops.push(this.ingredientCreate(id, resolve(i.name, i.unit), i));
     this.commit(ops);
+    return id;
+  }
+
+  /**
+   * Saves the recipe editor: only the meal fields and ingredient fields that differ between
+   * [base] (the form as opened) and [draft] are sent, so concurrent edits to other fields survive.
+   */
+  saveMealDraft(meal: MealRow, base: MealDraft, draft: MealDraft): void {
+    const ops: Op[] = mealChanges(base, draft).map((value) => this.op(meal.id, { type: 'set_meal', value }));
+    const resolve = this.itemResolver(ops);
+    const existing = new Map((this.db.ingredientsByMeal.get(meal.id) ?? []).map((i) => [i.id, i]));
+    const changes = ingredientChanges(base, draft);
+    for (const c of changes.changed) {
+      const cur = existing.get(c.id);
+      if (!cur) continue; // deleted meanwhile
+      const set = (value: MealIngredientField) => ops.push(this.op(c.id, { type: 'set_meal_ingredient', value }));
+      if (c.name !== undefined) {
+        const itemId = resolve(c.name, c.unit ?? cur.unit);
+        if (itemId !== cur.item_id) set({ type: 'item_id', value: itemId });
+      }
+      if ('amount' in c) set({ type: 'amount', value: c.amount });
+      if ('unit' in c) set({ type: 'unit', value: c.unit });
+      if ('note' in c) set({ type: 'note', value: c.note });
+      if ('section' in c) set({ type: 'section', value: c.section });
+    }
+    for (const id of changes.removed) if (existing.has(id)) ops.push(this.delete(id, EntityKind.MealIngredient));
+    for (const i of changes.added) ops.push(this.ingredientCreate(meal.id, resolve(i.name, i.unit), i));
+    this.commit(ops);
+  }
+
+  /** Like [resolveItem], adding its ops to [ops] and reusing items created earlier in the same batch. */
+  private itemResolver(ops: Op[]): (name: string, unit: string | undefined) => string {
+    const created = new Map<string, string>();
+    return (name, unit) => {
+      const key = normalizeName(name);
+      const hit = created.get(key);
+      if (hit) return hit;
+      const [id, itemOps] = this.resolveItem(name, undefined, unit);
+      ops.push(...itemOps);
+      created.set(key, id);
+      return id;
+    };
+  }
+
+  private ingredientCreate(mealId: string, itemId: string, v: IngredientValues): Op {
+    return this.create(v7(), {
+      type: 'meal_ingredient',
+      value: { meal_id: mealId, item_id: itemId, amount: v.amount, unit: clean(v.unit), note: clean(v.note), section: clean(v.section) },
+    });
   }
 
   /**
@@ -434,7 +484,10 @@ export class Repository {
     ]);
   }
 
-  /** Creates the chosen contributions on a list, with their deterministic IDs. */
+  /**
+   * Creates the chosen contributions on a list. Proposals from plan entries have deterministic
+   * IDs; ones for a meal on its own (no plan entry) have fresh IDs.
+   */
   addProposalsToList(listId: string, proposals: ProposedContribution[]): void {
     this.commit(
       proposals.map((p) =>
@@ -445,7 +498,7 @@ export class Repository {
             item_id: p.itemId,
             amount: p.amount,
             unit: clean(p.unit),
-            plan_entry_id: p.planEntryId,
+            plan_entry_id: p.planEntryId || undefined,
             note: clean(p.note),
             purchased: false,
             archived: false,

@@ -17,11 +17,17 @@ function parse(uuid: string): Uint8Array {
   return out;
 }
 
-/** Time-ordered random UUID (RFC 9562 version 7). */
-export function v7(nowMs: number = Date.now()): string {
+let lastMs = 0;
+
+/**
+ * Time-ordered random UUID (RFC 9562 version 7). Without [nowMs], ids made by this page are
+ * strictly increasing: a second id in the same millisecond takes the next one. Lists ordered by
+ * id (a meal's ingredients) then keep the order things were added in, even within one batch.
+ */
+export function v7(nowMs?: number): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
-  let ms = nowMs;
+  let ms = nowMs ?? (lastMs = Math.max(Date.now(), lastMs + 1));
   for (let i = 5; i >= 0; i--) {
     bytes[i] = ms % 256;
     ms = Math.floor(ms / 256);

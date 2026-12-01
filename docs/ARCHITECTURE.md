@@ -84,7 +84,12 @@ is revalidated. Without the feature, `/` serves a placeholder, so server-only wo
   (vitest) mirror the Android unit tests.
 - **Live updates** use WebSocket subprotocols for the token and version (see API.md, "Live events").
 - **Desktop layout:** sidebar navigation, wide content, keyboard shortcuts (Alt+1–5 sections, `/` search in
-  meals, ← → weeks in the plan), and it still works in a narrow window.
+  meals, ← → weeks in the plan, Ctrl+S in the recipe editor), and it still works in a narrow window.
+- **Meals** (`/meals`): a photo grid with a filter sidebar whose state lives in the URL query (bookmarkable);
+  the filtering and sorting rules are shared with Android through `docs/fixtures/meal-filter.json`. Each meal
+  has a read page (`/meals/<id>`, `?servings=` scales it, `?entry=` links it to a plan entry) and a full-page
+  recipe editor (`/meals/new`, `/meals/<id>/edit`) that saves only the fields changed since it was opened.
+  Meal pictures are links to other sites, so the server's CSP allows images from any http(s) origin.
 
 ## Android (next)
 
