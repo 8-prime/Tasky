@@ -6,6 +6,8 @@ import dev.tasky.android.data.TaskyRepository
 import dev.tasky.android.data.db.ItemRow
 import dev.tasky.android.data.db.MealIngredientRow
 import dev.tasky.android.data.db.MealRow
+import dev.tasky.android.ui.UndoController
+import dev.tasky.android.ui.UndoMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +39,11 @@ data class MealEditState(
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-class MealEditViewModel(private val repo: TaskyRepository, initialId: String?) : ViewModel() {
+class MealEditViewModel(
+    private val repo: TaskyRepository,
+    initialId: String?,
+    private val undo: UndoController = UndoController(repo),
+) : ViewModel() {
     private val q = repo.queries
     private val mealId = MutableStateFlow(initialId)
     private var seen = false
@@ -72,7 +78,7 @@ class MealEditViewModel(private val repo: TaskyRepository, initialId: String?) :
 
     fun delete() = viewModelScope.launch {
         val meal = state.value.meal ?: return@launch
-        repo.deleteMeal(meal, q.planEntriesForMeal(meal.id))
+        undo.offer(UndoMessage.deleted(meal.name), repo.deleteMeal(meal, q.planEntriesForMeal(meal.id)))
     }
 
     fun addIngredient(itemName: String, amount: Double?, unit: String?, note: String?) = viewModelScope.launch {
@@ -83,5 +89,7 @@ class MealEditViewModel(private val repo: TaskyRepository, initialId: String?) :
     fun updateIngredient(row: MealIngredientRow, itemName: String, amount: Double?, unit: String?, note: String?) =
         viewModelScope.launch { repo.updateIngredient(row, itemName, amount, unit, note) }
 
-    fun deleteIngredient(row: MealIngredientRow) = viewModelScope.launch { repo.deleteIngredient(row.id) }
+    fun deleteIngredient(line: IngredientLine) = viewModelScope.launch {
+        undo.offer(UndoMessage.deleted(line.itemName), repo.deleteIngredient(line.row.id))
+    }
 }

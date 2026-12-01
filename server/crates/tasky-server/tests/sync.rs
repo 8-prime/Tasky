@@ -190,6 +190,71 @@ async fn deletes_are_tombstones_and_newer_creates_revive() {
     assert!(find(&s.snapshot(&anna).await, c).is_some());
 }
 
+/// How the apps undo a delete: they write the entities alive again with newer clocks, parents
+/// first, in the reverse order of the delete.
+#[tokio::test]
+async fn undoing_a_cascading_delete_revives_everything() {
+    let s = TestServer::start().await;
+    let anna = s.create_household("anna").await;
+    let bob = s.join(&anna, "bob").await;
+    let list = Uuid::now_v7();
+    let socks = Uuid::now_v7();
+    let charger = Uuid::now_v7();
+    let list_data = EntityData::List(ListData {
+        name: "Packing".into(),
+        kind: Some(ListKind::Checklist),
+        body: None,
+    });
+    let entry = |text: &str, checked: bool| {
+        EntityData::ListEntry(ListEntryData {
+            list_id: list,
+            text: text.into(),
+            checked,
+            checked_by: None,
+        })
+    };
+    s.sync(
+        &anna,
+        0,
+        vec![
+            anna.op(list, OpAction::Create(list_data.clone())),
+            anna.op(socks, OpAction::Create(entry("Socks", false))),
+            anna.op(charger, OpAction::Create(entry("Charger", true))),
+        ],
+    )
+    .await;
+    let cursor = s.sync(&bob, 0, vec![]).await.cursor;
+
+    // Delete the list with its entries, then undo; both may reach the server in one request.
+    let res = s
+        .sync(
+            &anna,
+            0,
+            vec![
+                anna.op(socks, OpAction::Delete(EntityKind::ListEntry)),
+                anna.op(charger, OpAction::Delete(EntityKind::ListEntry)),
+                anna.op(list, OpAction::Delete(EntityKind::List)),
+                anna.op(list, OpAction::Create(list_data)),
+                anna.op(charger, OpAction::Create(entry("Charger", true))),
+                anna.op(socks, OpAction::Create(entry("Socks", false))),
+            ],
+        )
+        .await;
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+
+    // Another device sees everything alive, with the old values.
+    let res = s.sync(&bob, cursor, vec![]).await;
+    for id in [list, socks, charger] {
+        assert!(!find(&res.changes, id).unwrap().deleted);
+    }
+    let snap = s.snapshot(&bob).await;
+    let EntityData::ListEntry(c) = &find(&snap, charger).unwrap().data else {
+        panic!("not an entry")
+    };
+    assert!(c.checked);
+    assert_eq!(c.checked_by, Some(anna.user.id));
+}
+
 #[tokio::test]
 async fn duplicate_items_are_merged_into_one() {
     let s = TestServer::start().await;

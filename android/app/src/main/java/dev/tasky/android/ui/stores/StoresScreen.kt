@@ -45,7 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.tasky.android.R
 import dev.tasky.android.data.db.CategoryRow
-import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.TaskySnackbarHost
 import dev.tasky.android.ui.components.TaskyTopAppBar
 import dev.tasky.android.ui.components.TextInputDialog
 
@@ -54,7 +54,6 @@ private sealed interface StoresDialog {
     data object NewCategory : StoresDialog
     data class Category(val category: CategoryRow) : StoresDialog
     data class RenameCategory(val category: CategoryRow) : StoresDialog
-    data class DeleteCategory(val category: CategoryRow) : StoresDialog
 }
 
 /** Lists the stores (tap to edit a layout) and the categories (tap to rename or delete). */
@@ -65,6 +64,7 @@ fun StoresScreen(vm: StoresViewModel, onOpenStore: (String) -> Unit, onClose: ()
     var dialog by remember { mutableStateOf<StoresDialog?>(null) }
 
     Scaffold(
+        snackbarHost = { TaskySnackbarHost() },
         topBar = {
             TaskyTopAppBar(
                 title = { Text(stringResource(R.string.stores_title)) },
@@ -127,7 +127,7 @@ fun StoresScreen(vm: StoresViewModel, onOpenStore: (String) -> Unit, onClose: ()
             confirmButton = { TextButton(onClick = { dialog = StoresDialog.RenameCategory(d.category) }) { Text(stringResource(R.string.category_rename)) } },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { dialog = StoresDialog.DeleteCategory(d.category) }) { Text(stringResource(R.string.action_delete)) }
+                    TextButton(onClick = { vm.deleteCategory(d.category); dialog = null }) { Text(stringResource(R.string.action_delete)) }
                     TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.action_close)) }
                 }
             },
@@ -136,12 +136,6 @@ fun StoresScreen(vm: StoresViewModel, onOpenStore: (String) -> Unit, onClose: ()
             title = stringResource(R.string.category_rename), label = R.string.field_name, initial = d.category.name,
             onDismiss = { dialog = null },
         ) { vm.renameCategory(d.category.id, it); dialog = null }
-        is StoresDialog.DeleteCategory -> ConfirmDialog(
-            title = stringResource(R.string.category_delete_title, d.category.name),
-            text = stringResource(R.string.category_delete_text),
-            confirm = R.string.action_delete,
-            onDismiss = { dialog = null },
-        ) { vm.deleteCategory(d.category.id); dialog = null }
     }
 }
 
@@ -152,12 +146,12 @@ fun StoreEditScreen(vm: StoreEditViewModel, onClose: () -> Unit) {
     val s by vm.state.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
     // Deleted here or on another phone.
     LaunchedEffect(s.loading, s.store) { if (!s.loading && s.store == null) onClose() }
     val store = s.store ?: return
 
     Scaffold(
+        snackbarHost = { TaskySnackbarHost() },
         topBar = {
             TaskyTopAppBar(
                 title = { Text(store.name) },
@@ -177,7 +171,7 @@ fun StoreEditScreen(vm: StoreEditViewModel, onClose: () -> Unit) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.store_delete)) },
                                 leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                                onClick = { deleting = true; menu = false },
+                                onClick = { vm.delete(); menu = false },
                             )
                         }
                     }
@@ -220,17 +214,6 @@ fun StoreEditScreen(vm: StoreEditViewModel, onClose: () -> Unit) {
             title = stringResource(R.string.store_rename), label = R.string.field_name, initial = store.name,
             onDismiss = { renaming = false },
         ) { vm.rename(it); renaming = false }
-    }
-    if (deleting) {
-        ConfirmDialog(
-            title = stringResource(R.string.store_delete_title, store.name),
-            text = stringResource(R.string.store_delete_text),
-            confirm = R.string.action_delete,
-            onDismiss = { deleting = false },
-        ) {
-            deleting = false
-            vm.delete()
-        }
     }
 }
 

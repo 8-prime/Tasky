@@ -18,6 +18,7 @@ import dev.tasky.android.sync.SyncCoordinator
 import dev.tasky.android.sync.SyncEngine
 import dev.tasky.android.sync.SyncTarget
 import dev.tasky.android.sync.SyncWorker
+import dev.tasky.android.ui.UndoController
 import dev.tasky.api.LiveEventKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,9 @@ class AppContainer(private val context: Context) {
     val coordinator = SyncCoordinator(scope, syncEngine) { SyncWorker.enqueue(context) }
 
     val repository = TaskyRepository(store, hlc) { coordinator.onLocalEdit() }
+
+    /** Undo for destructive edits, shown as a snackbar by the main scaffold. */
+    val undo = UndoController(repository)
 
     val account: AccountRepository = AccountRepository(http, sessions, db, ::sessionApi) {
         if (foreground) {

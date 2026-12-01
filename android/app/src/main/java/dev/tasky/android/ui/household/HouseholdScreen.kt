@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.tasky.android.R
+import dev.tasky.android.ui.TaskySnackbarHost
 import dev.tasky.android.ui.components.ConfirmDialog
 import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.TaskyTopAppBar
@@ -66,7 +67,10 @@ fun HouseholdScreen(vm: HouseholdViewModel) {
     val context = LocalContext.current
     val session = s.session ?: return
 
-    Scaffold(topBar = { TaskyTopAppBar(title = { Text(session.householdName) }) }) { padding ->
+    Scaffold(
+        snackbarHost = { TaskySnackbarHost() },
+        topBar = { TaskyTopAppBar(title = { Text(session.householdName) }) },
+    ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
         ) {

@@ -28,16 +28,11 @@
     if (name?.trim()) app.repo.renameList(list.id, name);
   }
 
-  async function remove() {
+  function remove() {
     if (!list) return;
-    const ok = await dialogs.confirm({
-      title: `Delete “${list.name}”?`,
-      text: 'The list and everything on it are removed for everyone in the household.',
-    });
-    if (ok) {
-      app.repo.deleteList(list.id);
-      router.navigate('/lists', { replace: true });
-    }
+    const id = list.id;
+    app.offerUndo(`Deleted “${list.name}”`, app.repo.deleteList(id), () => router.navigate(`/lists/${id}`));
+    router.navigate('/lists', { replace: true });
   }
 </script>
 

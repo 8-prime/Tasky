@@ -55,17 +55,11 @@
     onclose();
   }
 
-  async function remove() {
+  function remove() {
     if (!entry) return;
     const name = (entry.meal_id && app.db.mealsById.get(entry.meal_id)?.name) || entry.free_text || '';
-    const ok = await dialogs.confirm({
-      title: `Delete “${name}”?`,
-      text: 'Ingredients from it that haven’t been bought yet are removed from the list.',
-    });
-    if (ok) {
-      app.repo.deletePlanEntry(entry.id);
-      onclose();
-    }
+    app.offerUndo(`Deleted “${name}”`, app.repo.deletePlanEntry(entry.id));
+    onclose();
   }
 </script>
 

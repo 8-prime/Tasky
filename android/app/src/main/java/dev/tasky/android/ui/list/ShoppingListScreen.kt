@@ -72,7 +72,7 @@ import dev.tasky.android.domain.Units
 import dev.tasky.android.sync.normalizeName
 import dev.tasky.android.ui.components.AdjustResizeForIme
 import dev.tasky.android.ui.components.AmountField
-import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.TaskySnackbarHost
 import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.ItemNameField
 import dev.tasky.android.ui.components.Picker
@@ -85,7 +85,6 @@ import dev.tasky.android.ui.theme.TaskyColors
 private sealed interface ListDialog {
     data object NewList : ListDialog
     data object Rename : ListDialog
-    data object Delete : ListDialog
     data class Line(val line: ListLine) : ListDialog
     data class EditItem(val item: ItemRow) : ListDialog
     data class Category(val itemId: String, val itemName: String) : ListDialog
@@ -102,6 +101,7 @@ fun ShoppingListScreen(vm: ShoppingListViewModel, onManageStores: () -> Unit = {
     var overflow by remember { mutableStateOf(false) }
 
     Scaffold(
+        snackbarHost = { TaskySnackbarHost() },
         topBar = {
             TaskyTopAppBar(
                 title = {
@@ -167,7 +167,7 @@ fun ShoppingListScreen(vm: ShoppingListViewModel, onManageStores: () -> Unit = {
                             // Keep at least one grocery list: the planner adds meals to it.
                             enabled = s.list != null && s.lists.size > 1 &&
                                 !(s.list?.isGrocery == true && s.lists.count { it.isGrocery } == 1),
-                            onClick = { dialog = ListDialog.Delete; overflow = false },
+                            onClick = { vm.deleteList(); overflow = false },
                         )
                     }
                 },
@@ -254,12 +254,6 @@ fun ShoppingListScreen(vm: ShoppingListViewModel, onManageStores: () -> Unit = {
             title = stringResource(R.string.list_rename), label = R.string.field_name, initial = s.list?.name.orEmpty(),
             onDismiss = { dialog = null },
         ) { vm.renameList(it); dialog = null }
-        ListDialog.Delete -> ConfirmDialog(
-            title = stringResource(R.string.list_delete_title, s.list?.name.orEmpty()),
-            text = stringResource(R.string.list_delete_text),
-            confirm = R.string.action_delete,
-            onDismiss = { dialog = null },
-        ) { vm.deleteList(); dialog = null }
         is ListDialog.Line -> LineActionsDialog(
             line = d.line,
             onDismiss = { dialog = null },

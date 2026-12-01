@@ -44,12 +44,10 @@
     onclose();
   }
 
-  async function remove() {
+  function remove() {
     if (!existing) return;
-    if (await dialogs.confirm({ title: 'Delete this payment?', text: 'It’s removed for everyone, and balances are worked out again.' })) {
-      app.repo.deleteExpense(existing.id);
-      onclose();
-    }
+    app.offerUndo('Deleted payment', app.repo.deleteExpense(existing.id));
+    onclose();
   }
 </script>
 

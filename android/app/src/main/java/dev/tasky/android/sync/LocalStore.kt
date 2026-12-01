@@ -14,6 +14,7 @@ import dev.tasky.android.data.db.putVisible
 import dev.tasky.api.EntityData
 import dev.tasky.api.ItemAlias
 import dev.tasky.api.Op
+import dev.tasky.api.OpAction
 import dev.tasky.api.Entity as WireEntity
 
 /**
@@ -32,17 +33,23 @@ class LocalStore(
     private val entities = db.entities()
     private val outbox = db.outbox()
 
-    /** Applies ops optimistically and queues them for the server, atomically. */
-    suspend fun commit(ops: List<Op>) {
-        if (ops.isEmpty()) return
-        db.withTransaction {
+    /**
+     * Applies ops optimistically and queues them for the server, atomically. Returns what undoes
+     * them: (entity id, action) pairs in the order to apply them (the reverse of [ops]).
+     */
+    suspend fun commit(ops: List<Op>): List<Pair<String, OpAction>> {
+        if (ops.isEmpty()) return emptyList()
+        return db.withTransaction {
             val user = me()
+            val undo = ArrayList<Pair<String, OpAction>>()
             for (op in ops) {
                 outbox.append(op.entity_id, TaskyJson.encodeToString(Op.serializer(), op))
                 val kind = op.action.kind
                 val current = entities.getVisible(kind, op.entity_id)
+                OpApplier.inverse(current, op.action)?.let { undo += op.entity_id to it }
                 entities.putVisible(op.entity_id, OpApplier.apply(current, op.action, user))
             }
+            undo.asReversed()
         }
     }
 

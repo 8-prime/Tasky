@@ -56,10 +56,36 @@ class TaskyRepository(
     private fun op(id: String, action: OpAction) = Op(entity_id = id, hlc = hlc.next(), action = action)
 
     private suspend fun commit(ops: List<Op>) {
-        if (ops.isEmpty()) return
-        store.commit(ops)
-        onEdit()
+        undoable(ops)
     }
+
+    /** Commits [ops] and returns what undoes them, or null if there was nothing to do. */
+    private suspend fun undoable(ops: List<Op>, count: Int = 0, afterUndo: (suspend () -> Unit)? = null): Undo? {
+        if (ops.isEmpty()) return null
+        val steps = store.commit(ops)
+        onEdit()
+        return Undo(steps, count, afterUndo)
+    }
+
+    /**
+     * Reverts a destructive edit. Deleted entities are created again and changed fields get their
+     * old values back, all with new clocks, so the undo syncs like any other edit and wins over
+     * the delete on every device.
+     */
+    suspend fun undo(undo: Undo) {
+        commit(undo.steps.map { (id, action) -> op(id, action) })
+        undo.afterUndo?.invoke()
+    }
+
+    /**
+     * What undoes a destructive edit: (entity id, action) pairs in the order to apply them.
+     * [count] is how many things were removed, for the message.
+     */
+    class Undo internal constructor(
+        internal val steps: List<Pair<String, OpAction>>,
+        val count: Int,
+        internal val afterUndo: (suspend () -> Unit)?,
+    )
 
     // ---------- items ----------
 
@@ -118,7 +144,7 @@ class TaskyRepository(
      * Deletes a category. Items that were put in it by hand go back to automatic. Store layouts
      * may keep its id; it's skipped when shown and dropped the next time the layout is edited.
      */
-    suspend fun deleteCategory(id: String) = commit(
+    suspend fun deleteCategory(id: String): Undo? = undoable(
         queries.itemsInCategory(id).map { op(it.id, OpAction.SetItem(ItemField.CategoryId(null))) } +
             op(id, OpAction.Delete(EntityKind.Category)),
     )
@@ -156,9 +182,11 @@ class TaskyRepository(
         setStoreOrder(storeId, order)
     }
 
-    suspend fun deleteStore(id: String) {
-        commit(listOf(op(id, OpAction.Delete(EntityKind.Store))))
-        if (selectedStoreNow() == id) selectStore(null)
+    suspend fun deleteStore(id: String): Undo? {
+        val wasSelected = selectedStoreNow() == id
+        val undo = undoable(listOf(op(id, OpAction.Delete(EntityKind.Store)))) { if (wasSelected) selectStore(id) }
+        if (wasSelected) selectStore(null)
+        return undo
     }
 
     /** The store this phone is shopping in. Kept on the device only: people may shop in different stores. */
@@ -180,11 +208,11 @@ class TaskyRepository(
         commit(listOf(op(id, OpAction.SetList(ListField.Name(name.trim())))))
 
     /** Deletes a list together with its contributions and checklist entries. */
-    suspend fun deleteList(id: String) {
+    suspend fun deleteList(id: String): Undo? {
         val ops = queries.allContributionsOfList(id).map { op(it.id, OpAction.Delete(EntityKind.Contribution)) } +
             queries.listEntriesNow(id).map { op(it.id, OpAction.Delete(EntityKind.ListEntry)) } +
             op(id, OpAction.Delete(EntityKind.List))
-        commit(ops)
+        return undoable(ops)
     }
 
     // ---------- notes ----------
@@ -209,12 +237,13 @@ class TaskyRepository(
     suspend fun setEntryText(id: String, text: String) =
         commit(listOf(op(id, OpAction.SetListEntry(ListEntryField.Text(text.trim())))))
 
-    suspend fun deleteEntry(id: String) = commit(listOf(op(id, OpAction.Delete(EntityKind.ListEntry))))
+    suspend fun deleteEntry(id: String): Undo? = undoable(listOf(op(id, OpAction.Delete(EntityKind.ListEntry))))
 
     /** "Clear checked" for a checklist: deletes its checked entries. */
-    suspend fun clearCheckedEntries(listId: String) = commit(
-        queries.listEntriesNow(listId).filter { it.checked }.map { op(it.id, OpAction.Delete(EntityKind.ListEntry)) },
-    )
+    suspend fun clearCheckedEntries(listId: String): Undo? {
+        val checked = queries.listEntriesNow(listId).filter { it.checked }
+        return undoable(checked.map { op(it.id, OpAction.Delete(EntityKind.ListEntry)) }, count = checked.size)
+    }
 
     /** Adds an item by name to a list (creating the item if needed). Returns the item id. */
     suspend fun addToList(
@@ -247,15 +276,18 @@ class TaskyRepository(
     )
 
     /** Removes a line: deletes all of its active contributions. */
-    suspend fun removeLine(listId: String, itemId: String) = commit(
+    suspend fun removeLine(listId: String, itemId: String): Undo? = undoable(
         queries.lineContributions(listId, itemId).map { op(it.id, OpAction.Delete(EntityKind.Contribution)) },
     )
 
-    /** Archives all purchased contributions of the list. */
-    suspend fun clearChecked(listId: String) = commit(
-        queries.activeContributionsNow(listId).filter { it.purchased }
-            .map { op(it.id, OpAction.SetContribution(ContributionField.Archived(true))) },
-    )
+    /** Archives all purchased contributions of the list. [Undo.count] is the number of lines. */
+    suspend fun clearChecked(listId: String): Undo? {
+        val purchased = queries.activeContributionsNow(listId).filter { it.purchased }
+        return undoable(
+            purchased.map { op(it.id, OpAction.SetContribution(ContributionField.Archived(true))) },
+            count = purchased.distinctBy { it.itemId }.size,
+        )
+    }
 
     // ---------- meals ----------
 
@@ -279,7 +311,7 @@ class TaskyRepository(
      * Deletes a meal and its ingredients. Plan entries that used it keep its name as free text,
      * so the plan still reads correctly.
      */
-    suspend fun deleteMeal(meal: MealRow, planEntriesUsingIt: List<PlanEntryRow>) {
+    suspend fun deleteMeal(meal: MealRow, planEntriesUsingIt: List<PlanEntryRow>): Undo? {
         val ops = buildList {
             for (e in planEntriesUsingIt) {
                 if (e.freeText.isNullOrBlank()) add(op(e.id, OpAction.SetPlanEntry(PlanEntryField.FreeText(meal.name.take(200)))))
@@ -288,7 +320,7 @@ class TaskyRepository(
             queries.ingredientsNow(meal.id).forEach { add(op(it.id, OpAction.Delete(EntityKind.MealIngredient))) }
             add(op(meal.id, OpAction.Delete(EntityKind.Meal)))
         }
-        commit(ops)
+        return undoable(ops)
     }
 
     suspend fun addIngredient(mealId: String, itemName: String, amount: Double?, unit: String?, note: String?) {
@@ -309,7 +341,7 @@ class TaskyRepository(
         )
     }
 
-    suspend fun deleteIngredient(id: String) = commit(listOf(op(id, OpAction.Delete(EntityKind.MealIngredient))))
+    suspend fun deleteIngredient(id: String): Undo? = undoable(listOf(op(id, OpAction.Delete(EntityKind.MealIngredient))))
 
     // ---------- plan ----------
 
@@ -352,11 +384,11 @@ class TaskyRepository(
     }
 
     /** Deletes a plan entry and its contributions that aren't purchased yet. */
-    suspend fun deletePlanEntry(id: String) {
+    suspend fun deletePlanEntry(id: String): Undo? {
         val ops = queries.contributionsOfPlanEntry(id).filter { !it.purchased }
             .map { op(it.id, OpAction.Delete(EntityKind.Contribution)) } +
             op(id, OpAction.Delete(EntityKind.PlanEntry))
-        commit(ops)
+        return undoable(ops)
     }
 
     /** Creates the chosen contributions on a list, with their deterministic IDs. */
@@ -422,7 +454,7 @@ class TaskyRepository(
         commit(ops)
     }
 
-    suspend fun deleteExpense(id: String) = commit(listOf(op(id, OpAction.Delete(EntityKind.Expense))))
+    suspend fun deleteExpense(id: String): Undo? = undoable(listOf(op(id, OpAction.Delete(EntityKind.Expense))))
 
     /** Contributions (by deterministic id) that already exist locally, in any state. */
     suspend fun existingContributions(ids: List<String>): Set<String> =
