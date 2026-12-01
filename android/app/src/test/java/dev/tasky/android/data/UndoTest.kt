@@ -4,12 +4,18 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.tasky.android.api.TaskyJson
 import dev.tasky.android.data.db.TaskyDatabase
+import dev.tasky.android.data.db.putVisible
+import dev.tasky.android.data.db.toData
 import dev.tasky.android.sync.Hlc
 import dev.tasky.android.sync.LocalStore
+import dev.tasky.api.Diet
+import dev.tasky.api.EntityData
 import dev.tasky.api.ListKind
 import dev.tasky.api.MealSlot
 import dev.tasky.api.Op
 import dev.tasky.api.OpAction
+import dev.tasky.api.RecipeDifficulty
+import dev.tasky.api.RecipeStep
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -75,6 +81,35 @@ class UndoTest {
         // Every undo op is newer than every op it reverts.
         val all = outbox()
         assertTrue(all.zipWithNext().all { (x, y) -> x.hlc < y.hlc })
+    }
+
+    @Test
+    fun undoingAMealDeleteKeepsTheRecipeFields() = runBlocking {
+        val mealId = repo.createMeal("Lasagne", 4, null, null)
+        repo.addIngredient(mealId, "Flour", 300.0, "g", null)
+        // Recipe fields arrive by sync (or, later, the recipe editor).
+        val recipe = e.meal(mealId)!!.toData().copy(
+            steps = listOf(RecipeStep("Make the ragù.", "Sauce"), RecipeStep("Layer and bake.", null)),
+            prep_minutes = 30, cook_minutes = 45, image_url = "https://example.com/l.jpg",
+            tags = listOf("freezer-friendly"), course = listOf("Main"), cuisine = "Italian",
+            diets = listOf(Diet.Pescatarian), difficulty = RecipeDifficulty.Medium,
+        )
+        e.putVisible(mealId, EntityData.Meal(recipe))
+        val ingredient = q.ingredientsNow(mealId).single()
+        e.putVisible(ingredient.id, EntityData.MealIngredient(ingredient.toData().copy(section = "Dough")))
+        val meal = e.meal(mealId)!!
+        val ingredients = q.ingredientsNow(mealId)
+
+        val undo = repo.deleteMeal(meal, q.planEntriesForMeal(mealId))!!
+        repo.undo(undo)
+
+        assertEquals(meal, e.meal(mealId))
+        assertEquals(recipe, e.meal(mealId)!!.toData())
+        assertEquals(ingredients, q.ingredientsNow(mealId))
+        assertEquals("Dough", q.ingredientsNow(mealId).single().section)
+        // The Create op that syncs the undo carries the recipe too.
+        val create = outbox().last { it.entity_id == mealId }.action as OpAction.Create
+        assertEquals(EntityData.Meal(recipe), create.value)
     }
 
     @Test
