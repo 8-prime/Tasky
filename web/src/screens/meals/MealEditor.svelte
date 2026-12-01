@@ -134,7 +134,7 @@
     <ul class="card">
       {#each ingredients as i (i.id)}
         <li>
-          <span class="grow">{itemName(i.item_id)}{#if i.note}<span class="muted small"> · {i.note}</span>{/if}</span>
+          <span class="grow">{itemName(i.item_id)}{#if i.note}<span class="muted small">{` · ${i.note}`}</span>{/if}</span>
           <span class="amount">{formatAmount(i.amount, i.unit)}</span>
           <button class="icon-btn" type="button" onclick={() => startEdit(i)} title="Edit ingredient"><Icon name="edit" size={18} label="Edit ingredient" /></button>
           <button class="icon-btn danger" type="button" onclick={() => app.repo.deleteIngredient(i.id)} title="Delete"><Icon name="trash" size={18} label="Delete ingredient" /></button>

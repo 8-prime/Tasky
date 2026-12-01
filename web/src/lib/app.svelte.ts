@@ -91,7 +91,10 @@ class App {
       onUnauthorized: () => this.signOutLocally('Your session has ended. Sign in again.'),
       onCompatibility: (c) => {
         this.compatibility = c;
-        if (c === 'ok') this.requestSync();
+        if (c === 'ok') {
+          this.requestSync();
+          this.liveConn?.kick();
+        }
       },
     });
     this.store = new LocalStore(() => this.session?.user.id);
@@ -112,7 +115,8 @@ class App {
     this.liveConn = new LiveConnection({
       url: () => (this.session ? liveUrl(this.session.household.id) : undefined),
       token: () => this.session?.token,
-      allowed: () => this.compatibility === 'ok',
+      // Like the app: hold off only while versions are known not to fit.
+      allowed: () => this.compatibility !== 'app_outdated' && this.compatibility !== 'server_outdated',
       onConnected: (c) => (this.live = c),
       onEvent: (e) => {
         if (e.kind === LiveEventKind.HouseholdChanged) void this.refreshHousehold();

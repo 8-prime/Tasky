@@ -141,14 +141,16 @@ textarea {
   resize: vertical;
 }
 
-label.field {
+label.field,
+div.field {
   display: grid;
   gap: 0.25rem;
   font-size: 0.85rem;
   color: var(--muted);
   font-weight: 550;
 }
-label.field > :is(input, select, textarea) {
+label.field :is(input, select, textarea),
+div.field :is(input, select, textarea) {
   color: var(--text);
   font-weight: 400;
   font-size: 15px;

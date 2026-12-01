@@ -94,19 +94,22 @@
         />
         {#if mode !== 'login'}<span class="help">3–32 characters: letters, digits, dot, dash or underscore.</span>{/if}
       </label>
-      <label class="field">
-        Password
+      <div class="field">
+        <label for="login-password">Password</label>
         <span class="row">
           <input
+            id="login-password"
             bind:value={password}
             type={showPassword ? 'text' : 'password'}
             autocomplete={mode === 'login' ? 'current-password' : 'new-password'}
             aria-invalid={mode !== 'login' && password !== '' && !passwordOk}
           />
-          <button type="button" class="btn" onclick={() => (showPassword = !showPassword)}>{showPassword ? 'Hide' : 'Show'}</button>
+          <button type="button" class="btn" onclick={() => (showPassword = !showPassword)} aria-pressed={showPassword}>
+            {showPassword ? 'Hide' : 'Show'}
+          </button>
         </span>
         {#if mode !== 'login'}<span class="help">At least 8 characters.</span>{/if}
-      </label>
+      </div>
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
       <button class="btn filled submit" type="submit" disabled={!valid || busy}>
         {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : mode === 'join' ? 'Join household' : 'Create household'}

@@ -67,7 +67,7 @@
           {@const done = existing.has(p.id)}
           <label class="proposal" class:done>
             <input type="checkbox" checked={chosen.has(p.id)} disabled={done} onchange={() => toggle(p.id)} />
-            <span class="grow">{p.itemName}{#if p.note}<span class="muted small"> · {p.note}</span>{/if}</span>
+            <span class="grow">{p.itemName}{#if p.note}<span class="muted small">{` · ${p.note}`}</span>{/if}</span>
             {#if done}<span class="chip">already added</span>{/if}
             <span class="muted">{formatAmount(p.amount, p.unit)}</span>
           </label>
