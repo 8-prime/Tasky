@@ -1,4 +1,6 @@
 <resources>
-    <color name="window_background">#FFFBFDF8</color>
-    <color name="ic_launcher_background">#FF2E7D4F</color>
+    <!-- Keep in sync with ui/theme/Theme.kt (background) and assets/brand/ (raspberry). -->
+    <color name="window_background">#FFFAF9F5</color>
+    <color name="brand_raspberry">#FFB9314F</color>
+    <color name="ic_launcher_background">@color/brand_raspberry</color>
 </resources>

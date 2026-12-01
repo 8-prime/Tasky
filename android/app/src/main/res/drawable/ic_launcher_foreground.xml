@@ -1,17 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A check mark on a list: 108dp adaptive icon canvas, content inside the 66dp safe zone. -->
+<!--
+    House with chimney and a check mark cut out, from assets/brand/icon-foreground.svg.
+    108dp adaptive icon canvas, scaled to 0.7 around (54,55) so it sits inside the safe zone.
+    Also used as the monochrome layer, so the check has to be a real hole (no masks in
+    VectorDrawable): the check is the outline of the master's stroke (width 7.5, round caps
+    and join) subtracted from the house with an even-odd fill.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M36,38h36v5h-36zM36,51h24v5h-24zM36,64h16v5h-16z" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M58,66l6,6l12,-14" />
+    <group
+        android:pivotX="54"
+        android:pivotY="55"
+        android:scaleX="0.7"
+        android:scaleY="0.7">
+        <!-- Rounded corners: the master strokes the outline (width 5, round joins). The band stays clear of the check. -->
+        <path
+            android:strokeColor="#F6F4EE"
+            android:strokeWidth="5"
+            android:strokeLineJoin="round"
+            android:pathData="M23,54 L54,27 L66,37.5 L66,30 L75,30 L75,45.3 L85,54 L77,54 L77,82 L31,82 L31,54 Z" />
+        <path
+            android:fillColor="#F6F4EE"
+            android:fillType="evenOdd"
+            android:pathData="M23,54 L54,27 L66,37.5 L66,30 L75,30 L75,45.3 L85,54 L77,54 L77,82 L31,82 L31,54 Z M44.652,64.348 L50,69.697 L62.348,57.348 A3.75,3.75 0 0,1 67.652,62.652 L52.652,77.652 A3.75,3.75 0 0,1 47.348,77.652 L39.348,69.652 A3.75,3.75 0 0,1 44.652,64.348 Z" />
+    </group>
 </vector>
