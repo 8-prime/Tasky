@@ -18,10 +18,12 @@
     if (name?.trim()) app.repo.renameStore(id, name);
   }
 
-  async function deleteStore(id: string, name: string) {
-    if (!(await dialogs.confirm({ title: `Delete “${name}”?`, text: 'Its layout is removed for everyone in the household.' }))) return;
-    app.repo.deleteStore(id);
-    if (app.selectedStoreId === id) app.selectStore(undefined);
+  function deleteStore(id: string, name: string) {
+    const wasSelected = app.selectedStoreId === id;
+    app.offerUndo(`Deleted “${name}”`, app.repo.deleteStore(id), () => {
+      if (wasSelected) app.selectStore(id);
+    });
+    if (wasSelected) app.selectStore(undefined);
     if (openStore === id) openStore = undefined;
   }
 
@@ -35,12 +37,8 @@
     if (name?.trim()) app.repo.renameCategory(id, name);
   }
 
-  async function deleteCategory(id: string, name: string) {
-    const ok = await dialogs.confirm({
-      title: `Delete “${name}”?`,
-      text: 'Items put in it by hand go back to automatic. This applies to everyone in the household.',
-    });
-    if (ok) app.repo.deleteCategory(id);
+  function deleteCategory(id: string, name: string) {
+    app.offerUndo(`Deleted “${name}”`, app.repo.deleteCategory(id));
   }
 </script>
 

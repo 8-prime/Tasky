@@ -1,5 +1,8 @@
-import type { EntityData, Entity, ItemAlias, Op, RejectedOp, SyncResponse } from '../api/tasky-api';
-import { applyOp, materialize, remapItem } from './opApplier';
+import type { EntityData, Entity, ItemAlias, Op, OpAction, RejectedOp, SyncResponse } from '../api/tasky-api';
+import { applyOp, inverseOp, materialize, remapItem } from './opApplier';
+
+/** One step of undoing an edit: an action for an entity. */
+export type UndoStep = [entityId: string, action: OpAction];
 
 export interface OutboxRow {
   seq: number;
@@ -61,15 +64,23 @@ export class LocalStore {
     return this._cursor;
   }
 
-  /** Applies ops optimistically and queues them for the server. */
-  commit(ops: Op[]): void {
-    if (ops.length === 0) return;
+  /**
+   * Applies ops optimistically and queues them for the server. Returns what undoes them:
+   * [entity id, action] pairs in the order to apply them (the reverse of [ops]).
+   */
+  commit(ops: Op[]): UndoStep[] {
+    if (ops.length === 0) return [];
     const user = this.me();
+    const undo: UndoStep[] = [];
     for (const op of ops) {
       this.outbox.push({ seq: this.nextSeq++, entityId: op.entity_id, op, inFlight: false });
-      this.put(op.entity_id, applyOp(this.visible.get(op.entity_id), op.action, user));
+      const current = this.visible.get(op.entity_id);
+      const inverse = inverseOp(current, op.action);
+      if (inverse) undo.push([op.entity_id, inverse]);
+      this.put(op.entity_id, applyOp(current, op.action, user));
     }
     this.changed();
+    return undo.reverse();
   }
 
   /** Takes up to [limit] unsent ops and marks them in flight. */

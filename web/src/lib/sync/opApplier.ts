@@ -69,6 +69,27 @@ export function applyOp(current: EntityData | undefined, action: OpAction, me: s
   }
 }
 
+/**
+ * The action that undoes [action] on an entity whose visible state before it was [current], or
+ * undefined if there's nothing to restore. Deletes are undone by creating the entity again
+ * (existence is a clocked register on the server, so a newer create revives a tombstone),
+ * creates by deleting, and a field write by writing the field's old value back.
+ */
+export function inverseOp(current: EntityData | undefined, action: OpAction): OpAction | undefined {
+  switch (action.type) {
+    case 'delete':
+      return current && { type: 'create', value: current };
+    case 'create':
+      return current ? { type: 'create', value: current } : { type: 'delete', value: action.value.type as EntityKind };
+    default: {
+      if (!current || current.type !== actionKind(action)) return undefined;
+      const field = action.value as { type: string };
+      const old = (current.value as unknown as Record<string, unknown>)[field.type];
+      return { type: action.type, value: { type: field.type, value: old } } as OpAction;
+    }
+  }
+}
+
 export function materialize(base: EntityData | undefined, ops: Op[], me: string | undefined): EntityData | undefined {
   return ops.reduce<EntityData | undefined>((acc, op) => applyOp(acc, op.action, me), base);
 }

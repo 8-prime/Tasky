@@ -52,7 +52,7 @@ import dev.tasky.android.data.db.ItemRow
 import dev.tasky.android.data.db.MealIngredientRow
 import dev.tasky.android.domain.Units
 import dev.tasky.android.ui.components.AmountField
-import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.TaskySnackbarHost
 import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.ItemNameField
 import dev.tasky.android.ui.components.TaskyTopAppBar
@@ -64,6 +64,7 @@ import dev.tasky.android.ui.components.UnitField
 fun MealsScreen(vm: MealsViewModel, onOpen: (String?) -> Unit) {
     val meals by vm.meals.collectAsState()
     Scaffold(
+        snackbarHost = { TaskySnackbarHost() },
         topBar = { TaskyTopAppBar(title = { Text(stringResource(R.string.meals_title)) }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -106,7 +107,6 @@ private sealed interface IngredientDialog {
 @Composable
 fun MealEditScreen(vm: MealEditViewModel, onClose: () -> Unit) {
     val s by vm.state.collectAsState()
-    var confirmDelete by remember { mutableStateOf(false) }
     var ingredientDialog by remember { mutableStateOf<IngredientDialog?>(null) }
     LaunchedEffect(s.gone) { if (s.gone) onClose() }
 
@@ -132,6 +132,7 @@ fun MealEditScreen(vm: MealEditViewModel, onClose: () -> Unit) {
     val valid = name.isNotBlank() && servingsValue != null
 
     Scaffold(
+        snackbarHost = { TaskySnackbarHost() },
         topBar = {
             TaskyTopAppBar(
                 title = { Text(stringResource(if (s.mealId == null) R.string.meals_new else R.string.meals_edit)) },
@@ -140,7 +141,7 @@ fun MealEditScreen(vm: MealEditViewModel, onClose: () -> Unit) {
                 },
                 actions = {
                     if (meal != null) {
-                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.meals_delete)) }
+                        IconButton(onClick = vm::delete) { Icon(Icons.Filled.Delete, stringResource(R.string.meals_delete)) }
                     }
                 },
             )
@@ -191,17 +192,6 @@ fun MealEditScreen(vm: MealEditViewModel, onClose: () -> Unit) {
         }
     }
 
-    if (confirmDelete && meal != null) {
-        ConfirmDialog(
-            title = stringResource(R.string.meals_delete_title, meal.name),
-            text = stringResource(R.string.meals_delete_text),
-            confirm = R.string.action_delete,
-            onDismiss = { confirmDelete = false },
-        ) {
-            confirmDelete = false
-            vm.delete()
-        }
-    }
     when (val d = ingredientDialog) {
         null -> Unit
         IngredientDialog.New -> IngredientEditor(null, "", s.items, onDismiss = { ingredientDialog = null }, onDelete = null) { n, a, u, note ->
@@ -211,7 +201,7 @@ fun MealEditScreen(vm: MealEditViewModel, onClose: () -> Unit) {
         is IngredientDialog.Edit -> IngredientEditor(
             d.row, d.itemName, s.items,
             onDismiss = { ingredientDialog = null },
-            onDelete = { vm.deleteIngredient(d.row); ingredientDialog = null },
+            onDelete = { vm.deleteIngredient(IngredientLine(d.row, d.itemName)); ingredientDialog = null },
         ) { n, a, u, note ->
             vm.updateIngredient(d.row, n, a, u, note)
             ingredientDialog = null

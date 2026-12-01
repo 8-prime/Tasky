@@ -14,6 +14,12 @@ import dev.tasky.api.Op
 import dev.tasky.api.OpAction
 import dev.tasky.api.PlanEntryField
 import dev.tasky.api.StoreField
+import dev.tasky.android.api.TaskyJson
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 val EntityData.kind: EntityKind
     get() = when (this) {
@@ -84,6 +90,34 @@ object OpApplier {
 
     fun materialize(base: EntityData?, ops: List<Op>, me: String?): EntityData? =
         ops.fold(base) { acc, op -> apply(acc, op.action, me) }
+
+    /**
+     * The action that undoes [action] on an entity whose visible state before it was [current],
+     * or null if there's nothing to restore. Deletes are undone by creating the entity again
+     * (existence is a clocked register on the server, so a newer create revives a tombstone),
+     * creates by deleting, and a field write by writing the field's old value back.
+     */
+    fun inverse(current: EntityData?, action: OpAction): OpAction? = when (action) {
+        is OpAction.Delete -> current?.let { OpAction.Create(it) }
+        is OpAction.Create -> if (current == null) OpAction.Delete(action.value.kind) else OpAction.Create(current)
+        else -> current?.takeIf { it.kind == action.kind }?.let { restoreField(it, action) }
+    }
+
+    /**
+     * Same field as [action], with its value taken from [current]. Done on the wire format (a
+     * field's tag equals the data field's name), so new fields need no code here.
+     */
+    private fun restoreField(current: EntityData, action: OpAction): OpAction {
+        val op = withDefaults.encodeToJsonElement(OpAction.serializer(), action).jsonObject
+        val field = op.getValue("value").jsonObject
+        val name = field.getValue("type").jsonPrimitive.content
+        val data = withDefaults.encodeToJsonElement(EntityData.serializer(), current).jsonObject.getValue("value").jsonObject
+        val restored = JsonObject(field + ("value" to (data[name] ?: JsonNull)))
+        return withDefaults.decodeFromJsonElement(OpAction.serializer(), JsonObject(op + ("value" to restored)))
+    }
+
+    /** Fields equal to their default must still be there to be read back. */
+    private val withDefaults = Json(TaskyJson) { encodeDefaults = true }
 
     private fun set(cur: EntityData, action: OpAction, me: String?): EntityData = when {
         cur is EntityData.Item && action is OpAction.SetItem -> EntityData.Item(

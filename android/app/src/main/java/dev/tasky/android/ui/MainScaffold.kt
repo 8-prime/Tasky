@@ -19,11 +19,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,6 +63,8 @@ import dev.tasky.android.ui.stores.StoreEditViewModel
 import dev.tasky.android.ui.stores.StoresScreen
 import dev.tasky.android.ui.stores.StoresViewModel
 import dev.tasky.android.ui.theme.TaskyColors
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable object ListRoute
@@ -97,11 +99,20 @@ fun MainScaffold(container: AppContainer) {
     LaunchedEffect(Unit) {
         container.syncEngine.rejections.collect { snackbar.showSnackbar(resources.getString(R.string.error_rejected, it.message)) }
     }
+    // Deletes offer an undo; a newer one replaces the snackbar (collectLatest cancels it).
+    LaunchedEffect(Unit) {
+        container.undo.offers.collectLatest { offer ->
+            if (snackbar.showUndo(offer.message.resolve(resources), resources.getString(R.string.undo_action))) {
+                // Not in this effect: a newer offer must not cancel an undo that has started.
+                container.scope.launch { container.undo.undo(offer) }
+            }
+        }
+    }
 
     val compatibility by container.versionGate.status.collectAsState()
 
     TabsScaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbar = snackbar,
         bottomBar = {
             Column {
                 VersionBanner(compatibility, if (onTab) Modifier else Modifier.navigationBarsPadding())
@@ -133,31 +144,31 @@ fun MainScaffold(container: AppContainer) {
             modifier = contentModifier,
         ) {
             composable<ListRoute> {
-                ShoppingListScreen(viewModel { ShoppingListViewModel(container.repository) }) { nav.navigate(StoresRoute) }
+                ShoppingListScreen(viewModel { ShoppingListViewModel(container.repository, container.undo) }) { nav.navigate(StoresRoute) }
             }
             composable<StoresRoute> {
                 StoresScreen(
-                    viewModel { StoresViewModel(container.repository) },
+                    viewModel { StoresViewModel(container.repository, container.undo) },
                     onOpenStore = { id -> nav.navigate(StoreEditRoute(id)) },
                     onClose = { nav.popBackStack() },
                 )
             }
             composable<StoreEditRoute> { entry ->
                 val route = entry.toRoute<StoreEditRoute>()
-                StoreEditScreen(viewModel { StoreEditViewModel(container.repository, route.storeId) }) { nav.popBackStack() }
+                StoreEditScreen(viewModel { StoreEditViewModel(container.repository, route.storeId, container.undo) }) { nav.popBackStack() }
             }
             composable<PlanRoute> {
-                PlanScreen(viewModel { PlanViewModel(container.repository, container.sessions) })
+                PlanScreen(viewModel { PlanViewModel(container.repository, container.sessions, container.undo) })
             }
             composable<MealsRoute> {
                 MealsScreen(viewModel { MealsViewModel(container.repository) }) { id -> nav.navigate(MealEditRoute(id)) }
             }
             composable<MealEditRoute> { entry ->
                 val route = entry.toRoute<MealEditRoute>()
-                MealEditScreen(viewModel { MealEditViewModel(container.repository, route.mealId) }) { nav.popBackStack() }
+                MealEditScreen(viewModel { MealEditViewModel(container.repository, route.mealId, container.undo) }) { nav.popBackStack() }
             }
             composable<ExpensesRoute> {
-                ExpensesScreen(viewModel { ExpensesViewModel(container.repository, container.sessions) })
+                ExpensesScreen(viewModel { ExpensesViewModel(container.repository, container.sessions, container.undo) })
             }
             composable<HouseholdRoute> {
                 HouseholdScreen(viewModel { HouseholdViewModel(container) })
@@ -197,15 +208,17 @@ internal fun VersionBanner(compatibility: Compatibility, modifier: Modifier = Mo
  */
 @Composable
 internal fun TabsScaffold(
-    snackbarHost: @Composable () -> Unit = {},
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
     bottomBar: @Composable () -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
-    Scaffold(
-        snackbarHost = snackbarHost,
-        bottomBar = bottomBar,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { padding ->
-        content(Modifier.padding(padding).consumeWindowInsets(padding))
+    // Each screen shows the snackbar in its own Scaffold (TaskySnackbarHost), above its FAB.
+    CompositionLocalProvider(LocalSnackbarHostState provides snackbar) {
+        Scaffold(
+            bottomBar = bottomBar,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        ) { padding ->
+            content(Modifier.padding(padding).consumeWindowInsets(padding))
+        }
     }
 }

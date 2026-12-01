@@ -62,7 +62,7 @@ import dev.tasky.android.data.db.ExpenseRow
 import dev.tasky.android.domain.Expenses
 import dev.tasky.android.domain.Money
 import dev.tasky.android.domain.Transfer
-import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.TaskySnackbarHost
 import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.Picker
 import dev.tasky.android.ui.components.SuggestionField
@@ -89,6 +89,7 @@ fun ExpensesScreen(vm: ExpensesViewModel) {
     val dayFormat = remember { DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault()) }
 
     Scaffold(
+        snackbarHost = { TaskySnackbarHost() },
         topBar = { TaskyTopAppBar(title = { Text(stringResource(R.string.expenses_title)) }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -324,7 +325,6 @@ private fun ExpenseEditor(
     var split by rememberSaveable { mutableStateOf(row?.participants ?: s.memberIds.ifEmpty { listOfNotNull(fallbackPayer) }) }
     var category by rememberSaveable { mutableStateOf(row?.category.orEmpty()) }
     var note by rememberSaveable { mutableStateOf(row?.note.orEmpty()) }
-    var confirmDelete by remember { mutableStateOf(false) }
 
     // People the entry mentions who aren't in the cached member list keep their place.
     val people = s.memberIds + split.filter { it !in s.memberIds } + listOfNotNull(paidBy).filter { it !in s.memberIds }
@@ -352,7 +352,7 @@ private fun ExpenseEditor(
         },
         dismissButton = {
             Row {
-                if (row != null) TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.action_delete)) }
+                if (row != null) TextButton(onClick = { onDelete(row) }) { Text(stringResource(R.string.action_delete)) }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
@@ -383,15 +383,6 @@ private fun ExpenseEditor(
         }
         SuggestionField(category, { category = it.take(64) }, R.string.field_category, s.categories)
         TextLine(note, { note = it.take(1000) }, R.string.field_note)
-    }
-    if (confirmDelete && row != null) {
-        ConfirmDialog(
-            title = stringResource(R.string.expense_delete_title, row.description),
-            text = stringResource(R.string.expense_delete_text),
-            confirm = R.string.action_delete,
-            onDismiss = { confirmDelete = false },
-            onConfirm = { onDelete(row) },
-        )
     }
 }
 
@@ -434,7 +425,6 @@ private fun PaymentEditor(
         )
     }
     var date by rememberSaveable { mutableStateOf(row?.date ?: LocalDate.now().toString()) }
-    var confirmDelete by remember { mutableStateOf(false) }
     val unknown = stringResource(R.string.someone)
     val people = (s.memberIds + listOfNotNull(from, to)).distinct().map<String, Pair<String?, String>> { it to (s.name(it) ?: unknown) }
 
@@ -453,7 +443,7 @@ private fun PaymentEditor(
         },
         dismissButton = {
             Row {
-                if (row != null) TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.action_delete)) }
+                if (row != null) TextButton(onClick = { onDelete(row) }) { Text(stringResource(R.string.action_delete)) }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
@@ -463,15 +453,6 @@ private fun PaymentEditor(
         Picker(R.string.settlement_to, people.filter { it.first != from }, to, { to = it })
         MoneyFields(amount, { amount = it }, currency, { currency = it })
         DateButton(date) { date = it }
-    }
-    if (confirmDelete && row != null) {
-        ConfirmDialog(
-            title = stringResource(R.string.settlement_delete_title),
-            text = stringResource(R.string.expense_delete_text),
-            confirm = R.string.action_delete,
-            onDismiss = { confirmDelete = false },
-            onConfirm = { onDelete(row) },
-        )
     }
 }
 

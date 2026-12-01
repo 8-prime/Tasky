@@ -12,22 +12,18 @@ import {
 } from './api/tasky-api';
 import type { ApiToken, CreateApiTokenResponse, Session as ApiSession } from './api/tasky-api';
 import { snapshot, type Snapshot } from './data';
-import { Repository } from './repo';
+import { Repository, type Undo } from './repo';
 import { deviceName, loadSession, saveSession, sessionFrom, type Session } from './session';
 import { Hlc } from './sync/hlc';
 import { LiveConnection, liveUrl } from './sync/live';
 import { LocalStore } from './sync/localStore';
 import { SyncEngine } from './sync/syncEngine';
+import { toasts, type Toast } from './toasts.svelte';
 
 const EDIT_DEBOUNCE_MS = 300;
 const PERIODIC_MS = 2 * 60_000;
 const MAX_RETRY_MS = 60_000;
 
-export interface Toast {
-  id: number;
-  text: string;
-  kind: 'info' | 'error';
-}
 
 /** A readable message for anything a request can throw. */
 export function errorMessage(e: unknown): string {
@@ -71,7 +67,6 @@ class App {
   compatibility = $state<Compatibility>('unknown');
   /** Shown on the sign-in screen after the session ended elsewhere. */
   signedOutReason = $state<string | undefined>(undefined);
-  toasts = $state<Toast[]>([]);
   pending = $state(0);
   lastSyncAt = $state<number | undefined>(undefined);
   /** Bumped when sessions or API tokens may have been revoked (password change), so lists reload. */
@@ -86,7 +81,6 @@ class App {
   private syncTimer: ReturnType<typeof setTimeout> | undefined;
   private periodic: ReturnType<typeof setInterval> | undefined;
   private retryMs = 5_000;
-  private toastId = 0;
 
   constructor() {
     this.api = new Api({
@@ -169,13 +163,20 @@ class App {
   }
 
   toast(text: string, kind: Toast['kind'] = 'info') {
-    const id = ++this.toastId;
-    this.toasts = [...this.toasts, { id, text, kind }];
-    setTimeout(() => this.dismiss(id), kind === 'error' ? 8000 : 4000);
+    toasts.show(text, kind);
   }
 
-  dismiss(id: number) {
-    this.toasts = this.toasts.filter((t) => t.id !== id);
+  /**
+   * Destructive edits happen at once (no confirmation) and are offered for undoing here. The edit
+   * is already committed, so nothing is lost if the page closes; undoing writes the old state
+   * back with newer clocks (see [Repository.undo]). [onUndone] runs after the undo.
+   */
+  offerUndo(text: string, undo: Undo | undefined, onUndone?: () => void) {
+    if (!undo) return;
+    toasts.offerUndo(text, () => {
+      this.repo.undo(undo);
+      onUndone?.();
+    });
   }
 
   // ---------- auth ----------

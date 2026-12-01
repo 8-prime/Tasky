@@ -10,6 +10,8 @@ import dev.tasky.android.data.db.MemberRow
 import dev.tasky.android.data.db.PlanEntryRow
 import dev.tasky.android.domain.MealPlanning
 import dev.tasky.android.domain.ProposedContribution
+import dev.tasky.android.ui.UndoController
+import dev.tasky.android.ui.UndoMessage
 import dev.tasky.android.ui.list.DEFAULT_LIST_NAME
 import dev.tasky.api.MealSlot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,7 +51,11 @@ data class PlanState(
 data class ProposalRow(val proposal: ProposedContribution, val alreadyAdded: Boolean)
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class PlanViewModel(private val repo: TaskyRepository, private val sessions: SessionStore) : ViewModel() {
+class PlanViewModel(
+    private val repo: TaskyRepository,
+    private val sessions: SessionStore,
+    private val undo: UndoController = UndoController(repo),
+) : ViewModel() {
     private val q = repo.queries
     private val _week = MutableStateFlow(MealPlanning.weekStart(LocalDate.now()))
     val week: StateFlow<LocalDate> = _week.asStateFlow()
@@ -107,7 +113,9 @@ class PlanViewModel(private val repo: TaskyRepository, private val sessions: Ses
         if (existing == null) repo.createPlanEntry(input) else repo.updatePlanEntry(existing, input)
     }
 
-    fun delete(entry: PlanEntryRow) = viewModelScope.launch { repo.deletePlanEntry(entry.id) }
+    fun delete(entry: EntryView) = viewModelScope.launch {
+        undo.offer(UndoMessage.deleted(entry.title), repo.deletePlanEntry(entry.row.id))
+    }
 
     /** The checklist for one entry, or the whole week if [entry] is null. */
     suspend fun proposals(entry: PlanEntryRow?): List<ProposalRow> {

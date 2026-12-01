@@ -62,12 +62,10 @@
     onclose();
   }
 
-  async function remove() {
+  function remove() {
     if (!expense) return;
-    if (await dialogs.confirm({ title: `Delete “${expense.description}”?`, text: 'It’s removed for everyone, and balances are worked out again.' })) {
-      app.repo.deleteExpense(expense.id);
-      onclose();
-    }
+    app.offerUndo(`Deleted “${expense.description}”`, app.repo.deleteExpense(expense.id));
+    onclose();
   }
 </script>
 

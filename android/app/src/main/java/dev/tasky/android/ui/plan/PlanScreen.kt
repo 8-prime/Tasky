@@ -61,7 +61,7 @@ import dev.tasky.android.data.db.mealSlotOf
 import dev.tasky.android.domain.MealPlanning
 import dev.tasky.android.domain.Units
 import dev.tasky.android.ui.components.Picker
-import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.TaskySnackbarHost
 import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.TaskyTopAppBar
 import dev.tasky.android.ui.components.TextLine
@@ -75,7 +75,6 @@ import java.util.Locale
 private sealed interface PlanDialog {
     data class Edit(val date: LocalDate, val slot: MealSlot, val entry: PlanEntryRow?) : PlanDialog
     data class Actions(val entry: EntryView) : PlanDialog
-    data class Delete(val entry: EntryView) : PlanDialog
     /** Add to list for one entry, or the whole week when [entry] is null. Rows are loaded before showing. */
     data class AddToList(val entry: PlanEntryRow?, val rows: List<ProposalRow>) : PlanDialog
 }
@@ -107,6 +106,7 @@ fun PlanScreen(vm: PlanViewModel) {
     }
 
     Scaffold(
+        snackbarHost = { TaskySnackbarHost() },
         topBar = {
             TaskyTopAppBar(
                 title = {
@@ -160,17 +160,8 @@ fun PlanScreen(vm: PlanViewModel) {
             onDismiss = { dialog = null },
             onEdit = { dialog = PlanDialog.Edit(LocalDate.parse(d.entry.row.date), mealSlotOf(d.entry.row.slot), d.entry.row) },
             onAddToList = { openAddToList(d.entry.row) },
-            onDelete = { dialog = PlanDialog.Delete(d.entry) },
+            onDelete = { vm.delete(d.entry); dialog = null },
         )
-        is PlanDialog.Delete -> ConfirmDialog(
-            title = stringResource(R.string.plan_delete_title, d.entry.title),
-            text = stringResource(R.string.plan_delete_text),
-            confirm = R.string.action_delete,
-            onDismiss = { dialog = null },
-        ) {
-            vm.delete(d.entry.row)
-            dialog = null
-        }
         is PlanDialog.AddToList -> AddToListDialog(vm, s, d.entry, d.rows, onDismiss = { dialog = null })
     }
 }
