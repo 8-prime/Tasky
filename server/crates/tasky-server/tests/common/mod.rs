@@ -293,3 +293,85 @@ pub fn as_item(e: &Entity) -> &ItemData {
         other => panic!("not an item: {other:?}"),
     }
 }
+
+impl TestServer {
+    /// Creates an API token for `user` (who must be signed in on a device).
+    pub async fn create_token(
+        &self,
+        user: &TestUser,
+        name: &str,
+        read_only: bool,
+    ) -> CreateApiTokenResponse {
+        self.post(
+            Some(&user.token),
+            "/tokens",
+            &CreateApiTokenRequest {
+                name: name.into(),
+                read_only,
+            },
+        )
+        .await
+        .expect("create API token")
+    }
+
+    /// Sends a request with a JSON body (if given), like the app (with the version header).
+    /// Returns the status and the JSON body (`null` when empty).
+    pub async fn raw(
+        &self,
+        method: &str,
+        token: Option<&str>,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, serde_json::Value) {
+        self.raw_with(&self.http, method, token, path, body).await
+    }
+
+    /// Like [`Self::raw`], but like a script: without the version header.
+    pub async fn script(
+        &self,
+        method: &str,
+        token: Option<&str>,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, serde_json::Value) {
+        self.raw_with(&Client::new(), method, token, path, body)
+            .await
+    }
+
+    async fn raw_with(
+        &self,
+        client: &Client,
+        method: &str,
+        token: Option<&str>,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, serde_json::Value) {
+        let mut req = client.request(method.parse().unwrap(), self.url(path));
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let res = req.send().await.unwrap();
+        let status = res.status();
+        let bytes = res.bytes().await.unwrap();
+        let json = if bytes.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_slice(&bytes).expect("JSON body")
+        };
+        (status, json)
+    }
+}
+
+/// A test client that authenticates with `token` instead of the user's session.
+pub fn with_token(user: &TestUser, token: &str) -> TestUser {
+    TestUser {
+        token: token.to_owned(),
+        user: user.user.clone(),
+        household: user.household,
+        node: format!("{:016x}", rand_node()),
+        counter: AtomicU32::new(0),
+    }
+}

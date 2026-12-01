@@ -8,7 +8,11 @@ license.workspace = true
 serde = { version = "1.0.229", features = ["derive"] }
 typeshare = "1.0.5"
 uuid = { version = "1.29.1", features = ["serde"] }
+utoipa = { version = "6.0.0", optional = true, features = ["uuid"] }
 
 [dev-dependencies]
 serde_json = "1.0.154"
 uuid = { version = "1.29.1", features = ["v5"] }
+[features]
+# OpenAPI schemas (utoipa::ToSchema) for every wire type. Used by the server to serve its spec.
+openapi = ["dep:utoipa"]

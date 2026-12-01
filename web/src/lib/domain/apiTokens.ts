@@ -1,4 +1,4 @@
-import { SessionKind, type ApiToken, type Session } from '../api/tokens';
+import { SessionKind, type ApiToken, type Session } from '../api/tasky-api';
 
 /** Longest token name the server accepts. */
 export const MAX_TOKEN_NAME = 100;

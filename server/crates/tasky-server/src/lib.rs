@@ -10,6 +10,8 @@ pub mod error;
 pub mod hlc;
 pub mod invite;
 pub mod live;
+pub mod openapi;
+pub mod rest;
 pub mod routes;
 pub mod setup_token;
 pub mod sync;
@@ -30,6 +32,8 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub setup_token: Arc<setup_token::SetupToken>,
     pub live: Arc<live::LiveHub>,
+    /// HLCs for changes made through the REST API.
+    pub clock: Arc<hlc::Clock>,
     /// Flips to `true` on shutdown so long-lived WebSocket connections close.
     pub shutdown: watch::Receiver<bool>,
 }
@@ -45,6 +49,7 @@ pub async fn build(config: Config) -> anyhow::Result<(Router, AppState, watch::S
         setup_token: Arc::new(setup_token::SetupToken::new(config.setup_token.clone())),
         config: Arc::new(config),
         live: Arc::new(live::LiveHub::default()),
+        clock: Arc::new(hlc::Clock::new("api")),
         shutdown: shutdown_rx,
     };
     Ok((routes::router(state.clone()), state, shutdown_tx))

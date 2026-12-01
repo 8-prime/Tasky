@@ -2,9 +2,12 @@ use argon2::{
     Argon2,
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
-use axum::{extract::FromRequestParts, http::request::Parts};
+use axum::{
+    extract::{FromRequestParts, OptionalFromRequestParts},
+    http::request::Parts,
+};
 use sqlx::SqliteConnection;
-use tasky_api::{ErrorCode, Household};
+use tasky_api::{ErrorCode, Household, SessionKind};
 use uuid::Uuid;
 
 use crate::{
@@ -43,27 +46,73 @@ pub async fn verify_password(password: String, hash: String) -> AppResult<bool> 
     Ok(ok)
 }
 
+/// Prefix of app session tokens.
+pub const SESSION_TOKEN_PREFIX: &str = "tsk_s_";
+/// Prefix of API tokens. The version check uses it to tell API clients from apps without a
+/// database lookup (see `version.rs`); what a token may do always comes from the database.
+pub const API_TOKEN_PREFIX: &str = "tsk_a_";
+
 /// Creates a session for `user_id` and returns the bearer token (only its hash is stored).
 pub async fn create_session(
     conn: &mut SqliteConnection,
     user_id: Uuid,
     device_name: &str,
 ) -> AppResult<String> {
-    let token = random_token("tsk_s_", 32);
-    let now = now_ms();
-    sqlx::query(
-        "INSERT INTO sessions (id, user_id, token_hash, device_name, created_at, last_seen_at)
-         VALUES (?, ?, ?, ?, ?, ?)",
+    let (_, token) = insert_session(
+        conn,
+        user_id,
+        &clean_device_name(device_name),
+        SessionKind::Device,
+        false,
     )
-    .bind(Uuid::now_v7().to_string())
-    .bind(user_id.to_string())
-    .bind(sha256_hex(&token))
-    .bind(clean_device_name(device_name))
-    .bind(now)
-    .bind(now)
-    .execute(&mut *conn)
     .await?;
     Ok(token)
+}
+
+/// Stores a new session or API token and returns its ID and bearer token.
+pub async fn insert_session(
+    conn: &mut SqliteConnection,
+    user_id: Uuid,
+    name: &str,
+    kind: SessionKind,
+    read_only: bool,
+) -> AppResult<(Uuid, String)> {
+    let prefix = match kind {
+        SessionKind::Device => SESSION_TOKEN_PREFIX,
+        SessionKind::Api => API_TOKEN_PREFIX,
+    };
+    let token = random_token(prefix, 32);
+    let id = Uuid::now_v7();
+    let now = now_ms();
+    sqlx::query(
+        "INSERT INTO sessions (id, user_id, token_hash, device_name, created_at, last_seen_at, kind, read_only)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id.to_string())
+    .bind(user_id.to_string())
+    .bind(sha256_hex(&token))
+    .bind(name)
+    .bind(now)
+    .bind(now)
+    .bind(session_kind_str(kind))
+    .bind(read_only)
+    .execute(&mut *conn)
+    .await?;
+    Ok((id, token))
+}
+
+pub fn session_kind_str(kind: SessionKind) -> &'static str {
+    match kind {
+        SessionKind::Device => "device",
+        SessionKind::Api => "api",
+    }
+}
+
+pub fn parse_session_kind(kind: &str) -> SessionKind {
+    match kind {
+        "api" => SessionKind::Api,
+        _ => SessionKind::Device,
+    }
 }
 
 fn clean_device_name(name: &str) -> String {
@@ -97,31 +146,40 @@ pub async fn households_of(
         .collect()
 }
 
-/// An authenticated request (from `Authorization: Bearer <token>`).
+/// The bearer token of a request, if any.
+pub fn bearer_token(headers: &axum::http::HeaderMap) -> Option<&str> {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+}
+
+/// An authenticated request (from `Authorization: Bearer <token>`): an app session or an
+/// API token.
 #[derive(Debug, Clone, Copy)]
 pub struct AuthUser {
     pub user_id: Uuid,
     pub session_id: Uuid,
+    pub kind: SessionKind,
+    /// Read-only API token: every write is refused with `403 read_only_token`.
+    pub read_only: bool,
 }
 
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> AppResult<Self> {
-        let token = parts
-            .headers
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .map(str::trim)
-            .ok_or_else(AppError::unauthorized)?;
+        let token = bearer_token(&parts.headers).ok_or_else(AppError::unauthorized)?;
 
-        let row: Option<(String, String, i64)> =
-            sqlx::query_as("SELECT id, user_id, last_seen_at FROM sessions WHERE token_hash = ?")
-                .bind(sha256_hex(token))
-                .fetch_optional(&state.db.read)
-                .await?;
-        let (session_id, user_id, last_seen) = row.ok_or_else(AppError::unauthorized)?;
+        let row: Option<(String, String, i64, String, bool)> = sqlx::query_as(
+            "SELECT id, user_id, last_seen_at, kind, read_only FROM sessions WHERE token_hash = ?",
+        )
+        .bind(sha256_hex(token))
+        .fetch_optional(&state.db.read)
+        .await?;
+        let (session_id, user_id, last_seen, kind, read_only) =
+            row.ok_or_else(AppError::unauthorized)?;
 
         let now = now_ms();
         if now - last_seen > LAST_SEEN_RESOLUTION_MS {
@@ -135,11 +193,50 @@ impl FromRequestParts<AppState> for AuthUser {
         Ok(AuthUser {
             user_id: parse_uuid(&user_id)?,
             session_id: parse_uuid(&session_id)?,
+            kind: parse_session_kind(&kind),
+            read_only,
         })
     }
 }
 
+/// `Option<AuthUser>`: `None` without a valid bearer token, for routes that don't need one.
+impl OptionalFromRequestParts<AppState> for AuthUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> AppResult<Option<Self>> {
+        match <AuthUser as FromRequestParts<AppState>>::from_request_parts(parts, state).await {
+            Ok(user) => Ok(Some(user)),
+            Err(AppError::Api(ErrorCode::Unauthorized, _)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 impl AuthUser {
+    pub fn is_api_token(&self) -> bool {
+        self.kind == SessionKind::Api
+    }
+
+    /// Fails with `403 read_only_token` for read-only API tokens. Call before any write.
+    pub fn require_write(&self) -> AppResult<()> {
+        if self.read_only {
+            return Err(AppError::new(
+                ErrorCode::ReadOnlyToken,
+                "this API token is read-only",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Fails with `403 forbidden` for API tokens: account and access management (tokens,
+    /// password, profile, invites, account deletion) needs a signed-in device.
+    pub fn require_device(&self, what: &str) -> AppResult<()> {
+        if self.is_api_token() {
+            return Err(forbidden_for_api_tokens(what));
+        }
+        Ok(())
+    }
+
     /// Fails with 404 unless the user belongs to the household (so other households' IDs aren't revealed).
     pub async fn require_member(&self, state: &AppState, household_id: Uuid) -> AppResult<()> {
         let found: Option<(i64,)> =
@@ -196,6 +293,13 @@ pub fn validate_name(name: &str, what: &str, max: usize) -> AppResult<String> {
         )));
     }
     Ok(name.to_owned())
+}
+
+pub fn forbidden_for_api_tokens(what: &str) -> AppError {
+    AppError::new(
+        ErrorCode::Forbidden,
+        format!("API tokens can't {what}; use the app"),
+    )
 }
 
 pub fn invalid_credentials() -> AppError {

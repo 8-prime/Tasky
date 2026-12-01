@@ -10,7 +10,7 @@ import {
   type SyncRequest,
   type SyncResponse,
 } from './api/tasky-api';
-import type { ApiToken, CreateApiTokenResponse, Session as ApiSession } from './api/tokens';
+import type { ApiToken, CreateApiTokenResponse, Session as ApiSession } from './api/tasky-api';
 import { snapshot, type Snapshot } from './data';
 import { Repository } from './repo';
 import { deviceName, loadSession, saveSession, sessionFrom, type Session } from './session';

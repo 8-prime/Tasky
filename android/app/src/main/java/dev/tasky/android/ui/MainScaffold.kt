@@ -62,6 +62,7 @@ import dev.tasky.android.ui.stores.StoreEditScreen
 import dev.tasky.android.ui.stores.StoreEditViewModel
 import dev.tasky.android.ui.stores.StoresScreen
 import dev.tasky.android.ui.stores.StoresViewModel
+import dev.tasky.android.ui.theme.TaskyColors
 import kotlinx.serialization.Serializable
 
 @Serializable object ListRoute
@@ -118,6 +119,7 @@ fun MainScaffold(container: AppContainer) {
                                 },
                                 icon = { Icon(tab.icon, null) },
                                 label = { Text(stringResource(tab.label)) },
+                                colors = TaskyColors.navigationBarItem(),
                             )
                         }
                     }

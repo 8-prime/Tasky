@@ -35,7 +35,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,7 +63,9 @@ import dev.tasky.android.domain.Units
 import dev.tasky.android.ui.components.Picker
 import dev.tasky.android.ui.components.ConfirmDialog
 import dev.tasky.android.ui.components.EntryDialog
+import dev.tasky.android.ui.components.TaskyTopAppBar
 import dev.tasky.android.ui.components.TextLine
+import dev.tasky.android.ui.theme.TaskyColors
 import dev.tasky.api.MealSlot
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -107,7 +108,7 @@ fun PlanScreen(vm: PlanViewModel) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            TaskyTopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = vm::previousWeek) {
@@ -178,7 +179,7 @@ fun PlanScreen(vm: PlanViewModel) {
 private fun DayCard(day: DayPlan, isToday: Boolean, onAdd: (MealSlot) -> Unit, onEntry: (EntryView) -> Unit) {
     val format = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()) }
     Card(
-        colors = if (isToday) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors(),
+        colors = if (isToday) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else CardDefaults.cardColors(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(vertical = 8.dp)) {
@@ -354,7 +355,11 @@ private fun AddToListDialog(vm: PlanViewModel, s: PlanState, entry: PlanEntryRow
                             },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = p.id in selected, onCheckedChange = { if (it) selected.add(p.id) else selected.remove(p.id) })
+                            Checkbox(
+                                checked = p.id in selected,
+                                onCheckedChange = { if (it) selected.add(p.id) else selected.remove(p.id) },
+                                colors = TaskyColors.checkbox(),
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(p.itemName)
                                 val sub = listOfNotNull(

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ApiError } from '../../lib/api/http';
   import { ErrorCode } from '../../lib/api/tasky-api';
-  import type { ApiToken, CreateApiTokenResponse } from '../../lib/api/tokens';
+  import type { ApiToken, CreateApiTokenResponse } from '../../lib/api/tasky-api';
   import { app, errorMessage } from '../../lib/app.svelte';
   import { copyText } from '../../lib/clipboard';
   import Dialog from '../../lib/components/Dialog.svelte';

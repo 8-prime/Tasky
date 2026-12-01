@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SessionKind, type ApiToken } from '../api/tokens';
+import { SessionKind, type ApiToken } from '../api/tasky-api';
 import { curlExample, deviceSessions, lastUsed, relativeTime, sortTokens, validateTokenName } from './apiTokens';
 
 const HOUR = 60 * 60 * 1000;

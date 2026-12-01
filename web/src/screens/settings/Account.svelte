@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Session } from '../../lib/api/tokens';
+  import type { Session } from '../../lib/api/tasky-api';
   import { app, errorMessage } from '../../lib/app.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import Icon from '../../lib/components/Icon.svelte';

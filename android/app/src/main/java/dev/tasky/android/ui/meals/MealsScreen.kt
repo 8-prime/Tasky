@@ -32,7 +32,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,6 +55,7 @@ import dev.tasky.android.ui.components.AmountField
 import dev.tasky.android.ui.components.ConfirmDialog
 import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.ItemNameField
+import dev.tasky.android.ui.components.TaskyTopAppBar
 import dev.tasky.android.ui.components.TextLine
 import dev.tasky.android.ui.components.UnitField
 
@@ -64,7 +64,7 @@ import dev.tasky.android.ui.components.UnitField
 fun MealsScreen(vm: MealsViewModel, onOpen: (String?) -> Unit) {
     val meals by vm.meals.collectAsState()
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.meals_title)) }) },
+        topBar = { TaskyTopAppBar(title = { Text(stringResource(R.string.meals_title)) }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { onOpen(null) },
@@ -133,7 +133,7 @@ fun MealEditScreen(vm: MealEditViewModel, onClose: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            TaskyTopAppBar(
                 title = { Text(stringResource(if (s.mealId == null) R.string.meals_new else R.string.meals_edit)) },
                 navigationIcon = {
                     IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) }
