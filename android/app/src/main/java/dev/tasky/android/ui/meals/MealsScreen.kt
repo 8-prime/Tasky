@@ -1,5 +1,8 @@
 package dev.tasky.android.ui.meals
 
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material3.ListItem
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,13 +83,34 @@ import dev.tasky.android.ui.components.TaskyTopAppBar
 import dev.tasky.api.Diet
 import dev.tasky.api.RecipeDifficulty
 
+/** The two ways to add a meal. */
+enum class NewMeal { Import, Write }
+
 /**
  * The Meals tab: a photo catalog with search, filters and sort.
- * [onNewMeal] is the single entry point for adding a meal (later also offering "Import from URL").
+ * [onNewMeal] is the single entry point for adding a meal: the button asks whether to import a
+ * recipe from a link or write one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MealsScreen(vm: MealsViewModel, onOpen: (String) -> Unit, onNewMeal: () -> Unit) {
+fun MealsScreen(vm: MealsViewModel, onOpen: (String) -> Unit, onNewMeal: (NewMeal) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) {
+        ModalBottomSheet(onDismissRequest = { choosing = false }) {
+            ListItem(
+                modifier = Modifier.clickable { choosing = false; onNewMeal(NewMeal.Import) },
+                leadingContent = { Icon(Icons.Filled.Link, null) },
+                headlineContent = { Text(stringResource(R.string.new_meal_import)) },
+                supportingContent = { Text(stringResource(R.string.new_meal_import_help)) },
+            )
+            ListItem(
+                modifier = Modifier.clickable { choosing = false; onNewMeal(NewMeal.Write) }.padding(bottom = 16.dp),
+                leadingContent = { Icon(Icons.Filled.Edit, null) },
+                headlineContent = { Text(stringResource(R.string.new_meal_write)) },
+                supportingContent = { Text(stringResource(R.string.new_meal_write_help)) },
+            )
+        }
+    }
     val s by vm.state.collectAsState()
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
@@ -115,7 +139,7 @@ fun MealsScreen(vm: MealsViewModel, onOpen: (String) -> Unit, onNewMeal: () -> U
         snackbarHost = { TaskySnackbarHost() },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = onNewMeal,
+                onClick = { choosing = true },
                 icon = { Icon(Icons.Filled.Add, null) },
                 text = { Text(stringResource(R.string.meals_new)) },
             )

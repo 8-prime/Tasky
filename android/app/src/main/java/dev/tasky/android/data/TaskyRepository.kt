@@ -13,6 +13,7 @@ import dev.tasky.android.data.db.stepList
 import dev.tasky.android.data.db.tagList
 import dev.tasky.android.domain.CategoryIndex
 import dev.tasky.android.domain.ProposedContribution
+import dev.tasky.android.domain.RecipeImport
 import dev.tasky.android.sync.Hlc
 import dev.tasky.android.sync.LocalStore
 import dev.tasky.android.sync.Uuids
@@ -326,7 +327,22 @@ class TaskyRepository(
     suspend fun createMeal(name: String, defaultServings: Int, notes: String?, url: String?): String =
         createMeal(MealInput(name, defaultServings, notes, url))
 
-    suspend fun createMeal(input: MealInput): String {
+    suspend fun createMeal(input: MealInput): String = createMeal(input, emptyList())
+
+    /** One ingredient to create with a new meal (see [createMeal] with ingredients). */
+    data class IngredientInput(
+        val itemName: String,
+        val amount: Double?,
+        val unit: String?,
+        val note: String?,
+        val section: String?,
+    )
+
+    /**
+     * Creates a meal and its ingredients in one batch (an imported recipe). Item names are
+     * matched like [addIngredient] does; a new item used by several lines is created once.
+     */
+    suspend fun createMeal(input: MealInput, ingredients: List<IngredientInput>): String {
         val id = Uuids.v7()
         val i = input.cleaned()
         val data = MealData(
@@ -334,9 +350,29 @@ class TaskyRepository(
             prep_minutes = i.prepMinutes, cook_minutes = i.cookMinutes, image_url = i.imageUrl, tags = i.tags,
             course = i.course, cuisine = i.cuisine, diets = i.diets, difficulty = i.difficulty,
         )
-        commit(listOf(op(id, OpAction.Create(EntityData.Meal(data)))))
+        val ops = mutableListOf(op(id, OpAction.Create(EntityData.Meal(data))))
+        val resolved = HashMap<String, String>()
+        for (ing in ingredients) {
+            val norm = normalizeName(ing.itemName)
+            if (norm.isEmpty()) continue
+            val itemId = resolved[norm] ?: resolveItem(ing.itemName, null, ing.unit).let { (itemId, itemOps) ->
+                ops += itemOps
+                resolved[norm] = itemId
+                itemId
+            }
+            val ingredient = MealIngredientData(
+                meal_id = id, item_id = itemId, amount = ing.amount, unit = ing.unit.clean(), note = ing.note.clean(),
+                section = ing.section.clean(),
+            )
+            ops += op(Uuids.v7(), OpAction.Create(EntityData.MealIngredient(ingredient)))
+        }
+        commit(ops)
         return id
     }
+
+    /** Meals whose link points at the same page as [url] (for "already imported"). */
+    suspend fun mealsWithUrl(url: String): List<MealRow> =
+        queries.mealsNow().filter { RecipeImport.sameUrl(it.url, url) }
 
     /** Changes the basic fields only; the recipe stays as it is. */
     suspend fun updateMeal(cur: MealRow, name: String, defaultServings: Int, notes: String?, url: String?) =
