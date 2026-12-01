@@ -1,16 +1,18 @@
 <script lang="ts">
-  import type { Session } from '../../lib/api/tasky-api';
+  import type { Session } from '../../lib/api/tokens';
   import { app, errorMessage } from '../../lib/app.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import { dialogs } from '../../lib/dialogs.svelte';
+  import { deviceSessions } from '../../lib/domain/apiTokens';
 
   let sessions = $state<Session[] | undefined>(undefined);
   let sessionsError = $state<string | undefined>(undefined);
 
   async function loadSessions() {
     try {
-      sessions = (await app.sessions()).sort((a, b) => Number(b.current) - Number(a.current) || b.last_seen_at_ms - a.last_seen_at_ms);
+      // API tokens are sessions too; they're listed under “API tokens”.
+      sessions = deviceSessions(await app.sessions()).sort((a, b) => Number(b.current) - Number(a.current) || b.last_seen_at_ms - a.last_seen_at_ms);
       sessionsError = undefined;
     } catch (e) {
       sessionsError = errorMessage(e);
@@ -62,7 +64,7 @@
       changingPassword = false;
       current = next = '';
       pwError = undefined;
-      app.toast('Password changed. Your other devices were signed out.');
+      app.toast('Password changed. Your other devices and API tokens were signed out.');
       void loadSessions();
     } catch (e) {
       pwError = errorMessage(e);

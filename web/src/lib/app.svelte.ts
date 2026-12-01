@@ -7,10 +7,10 @@ import {
   type InviteResponse,
   type Member,
   type MeResponse,
-  type Session as ApiSession,
   type SyncRequest,
   type SyncResponse,
 } from './api/tasky-api';
+import type { ApiToken, CreateApiTokenResponse, Session as ApiSession } from './api/tokens';
 import { snapshot, type Snapshot } from './data';
 import { Repository } from './repo';
 import { deviceName, loadSession, saveSession, sessionFrom, type Session } from './session';
@@ -74,6 +74,8 @@ class App {
   toasts = $state<Toast[]>([]);
   pending = $state(0);
   lastSyncAt = $state<number | undefined>(undefined);
+  /** Bumped when sessions or API tokens may have been revoked (password change), so lists reload. */
+  accessRevision = $state(0);
 
   readonly api: Api;
   readonly store: LocalStore;
@@ -341,6 +343,7 @@ class App {
 
   async changePassword(current: string, next: string): Promise<void> {
     await this.api.request('POST', '/me/password', { current_password: current, new_password: next });
+    this.accessRevision++;
   }
 
   sessions(): Promise<ApiSession[]> {
@@ -349,6 +352,20 @@ class App {
 
   async revokeSession(id: string): Promise<void> {
     await this.api.request('DELETE', `/sessions/${id}`);
+  }
+
+  /** The signed-in user's API tokens, newest first. Only a device session may manage them. */
+  apiTokens(): Promise<ApiToken[]> {
+    return this.api.request<ApiToken[]>('GET', '/tokens');
+  }
+
+  /** Creates an API token; the response is the only time its secret is shown. */
+  createApiToken(name: string, readOnly: boolean): Promise<CreateApiTokenResponse> {
+    return this.api.request<CreateApiTokenResponse>('POST', '/tokens', { name: name.trim(), read_only: readOnly });
+  }
+
+  async revokeApiToken(id: string): Promise<void> {
+    await this.api.request('DELETE', `/tokens/${id}`);
   }
 
   async deleteAccount(password: string): Promise<void> {

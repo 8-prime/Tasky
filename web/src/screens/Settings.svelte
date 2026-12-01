@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import Account from './settings/Account.svelte';
+  import ApiTokens from './settings/ApiTokens.svelte';
   import Household from './settings/Household.svelte';
   import Stores from './settings/Stores.svelte';
 
@@ -21,11 +22,13 @@
     <a href="#household">Household</a>
     <a href="#stores">Stores &amp; categories</a>
     <a href="#account">Account</a>
+    <a href="#api-tokens">API tokens</a>
     <a href="#sync">Sync</a>
   </nav>
   <Household />
   <Stores />
   <Account />
+  <ApiTokens />
 
   <section id="sync" class="card">
     <h2>Sync</h2>
