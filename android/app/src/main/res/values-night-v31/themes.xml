@@ -1,0 +1,7 @@
+<resources>
+    <!-- Android 12+ splash: the launcher icon's house on the raspberry brand color. -->
+    <style name="Theme.Tasky" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/brand_raspberry</item>
+    </style>
+</resources>

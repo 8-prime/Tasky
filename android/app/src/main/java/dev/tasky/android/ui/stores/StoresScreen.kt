@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import dev.tasky.android.R
 import dev.tasky.android.data.db.CategoryRow
 import dev.tasky.android.ui.components.ConfirmDialog
+import dev.tasky.android.ui.components.TaskyTopAppBar
 import dev.tasky.android.ui.components.TextInputDialog
 
 private sealed interface StoresDialog {
@@ -66,7 +66,7 @@ fun StoresScreen(vm: StoresViewModel, onOpenStore: (String) -> Unit, onClose: ()
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            TaskyTopAppBar(
                 title = { Text(stringResource(R.string.stores_title)) },
                 navigationIcon = {
                     IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) }
@@ -159,7 +159,7 @@ fun StoreEditScreen(vm: StoreEditViewModel, onClose: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            TaskyTopAppBar(
                 title = { Text(store.name) },
                 navigationIcon = {
                     IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) }

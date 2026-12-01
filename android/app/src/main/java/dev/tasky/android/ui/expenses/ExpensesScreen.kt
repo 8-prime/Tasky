@@ -38,7 +38,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -67,6 +66,7 @@ import dev.tasky.android.ui.components.ConfirmDialog
 import dev.tasky.android.ui.components.EntryDialog
 import dev.tasky.android.ui.components.Picker
 import dev.tasky.android.ui.components.SuggestionField
+import dev.tasky.android.ui.components.TaskyTopAppBar
 import dev.tasky.android.ui.components.TextLine
 import java.time.Instant
 import java.time.LocalDate
@@ -89,7 +89,7 @@ fun ExpensesScreen(vm: ExpensesViewModel) {
     val dayFormat = remember { DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault()) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.expenses_title)) }) },
+        topBar = { TaskyTopAppBar(title = { Text(stringResource(R.string.expenses_title)) }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { dialog = ExpenseDialog.Edit(null) },

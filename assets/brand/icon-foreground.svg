@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <defs>
+    <mask id="check">
+      <rect width="108" height="108" fill="#fff"/>
+      <path d="M42,67 L50,75 L65,60" fill="none" stroke="#000" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <g transform="translate(54 55) scale(0.7) translate(-54 -55)">
+    <g mask="url(#check)">
+      <path d="M23,54 L54,27 L66,37.5 L66,30 L75,30 L75,45.3 L85,54 L77,54 L77,82 L31,82 L31,54 Z" fill="#F6F4EE" stroke="#F6F4EE" stroke-width="5" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

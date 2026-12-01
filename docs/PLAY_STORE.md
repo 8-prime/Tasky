@@ -107,7 +107,7 @@ Reasoning: the default server is run by you, so data sent there counts as collec
 
 - Short description (max 80 characters), e.g. *Shared shopping lists, meal plans and expenses for your household.*
 - Full description: the feature list from the README works, plus a sentence about self-hosting.
-- App icon 512×512 PNG, feature graphic 1024×500, at least 2 phone screenshots (sign in as `playreview` on a phone or emulator to take them).
+- App icon 512×512 PNG: [`assets/brand/play-store-icon.png`](../assets/brand/play-store-icon.png) (how to re-render it: [`assets/brand/README.md`](../assets/brand/README.md)). Feature graphic 1024×500, at least 2 phone screenshots (sign in as `playreview` on a phone or emulator to take them).
 - Category: Productivity (or Food & Drink). Contact email.
 
 ## Getting production access
