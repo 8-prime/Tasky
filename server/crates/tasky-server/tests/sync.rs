@@ -532,10 +532,16 @@ async fn default_list_is_a_grocery_list() {
     let s = TestServer::start().await;
     let anna = s.create_household("anna").await;
     let snap = s.snapshot(&anna).await;
-    match &snap[0].data {
-        EntityData::List(l) => assert_eq!(l.kind, Some(ListKind::Grocery)),
-        other => panic!("{other:?}"),
-    }
+    // The snapshot also holds the built-in categories, in no fixed order, so look the list up.
+    let lists: Vec<_> = snap
+        .iter()
+        .filter_map(|e| match &e.data {
+            EntityData::List(l) => Some(l),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lists.len(), 1, "{lists:?}");
+    assert_eq!(lists[0].kind, Some(ListKind::Grocery));
 }
 
 #[tokio::test]
