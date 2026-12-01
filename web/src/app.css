@@ -1,0 +1,322 @@
+/* Tasky palette: deep teal, sage, lime accent, raspberry brand. Light and dark follow the OS. */
+:root {
+  color-scheme: light dark;
+  --teal: #26413c;
+  --sage: #8ab0ab;
+  --lime: #c8e087;
+  --raspberry: #b9314f;
+  --cream: #f6f4ee;
+
+  --bg: #f6f4ee;
+  --surface: #ffffff;
+  --surface-2: #e4edeb; /* sage tint */
+  --surface-3: #d3e1de;
+  --text: #17211f;
+  --muted: #4d5c59;
+  --border: #c3d0cd;
+  --primary: var(--teal);
+  --on-primary: #ffffff;
+  --primary-soft: #d6e5e2;
+  --accent: var(--lime);
+  --on-accent: var(--teal);
+  --brand: var(--raspberry);
+  --on-brand: #ffffff;
+  --error: #a33a00; /* burnt orange: unlike the raspberry brand */
+  --error-soft: #fbe6d9;
+  --focus: #1d6b60;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.08);
+  --radius: 10px;
+  --radius-sm: 6px;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1514;
+    --surface: #161f1d;
+    --surface-2: #1f2b29;
+    --surface-3: #2a3936;
+    --text: #e5ecea;
+    --muted: #a5b5b2;
+    --border: #34443f;
+    --primary: var(--sage);
+    --on-primary: #0d1c19;
+    --primary-soft: #23413b;
+    --accent: var(--lime);
+    --on-accent: var(--teal);
+    --brand: #e0728a;
+    --on-brand: #2a0610;
+    --error: #ffb07a;
+    --error-soft: #3d2416;
+    --focus: #b9d6d1;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.35);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  margin: 0;
+}
+h1 {
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+h2 {
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+h3 {
+  font-size: 0.8rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--primary);
+}
+
+a {
+  color: var(--primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--primary);
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+}
+
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.6rem;
+  min-width: 0;
+  width: 100%;
+}
+input:not([type='checkbox']):not([type='radio']):focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+input[aria-invalid='true'] {
+  border-color: var(--error);
+}
+textarea {
+  resize: vertical;
+}
+
+label.field,
+div.field {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: 550;
+}
+label.field :is(input, select, textarea),
+div.field :is(input, select, textarea) {
+  color: var(--text);
+  font-weight: 400;
+  font-size: 15px;
+}
+.help {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin: 0;
+}
+.error-text {
+  color: var(--error);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  min-height: 2.2rem;
+}
+.btn:hover {
+  background: var(--primary-soft);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  background: transparent;
+}
+.btn.filled {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.btn.filled:hover {
+  filter: brightness(1.12);
+}
+.btn.filled:disabled {
+  background: var(--primary);
+}
+.btn.accent {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.btn.accent:hover {
+  filter: brightness(0.96);
+}
+.btn.outlined {
+  border-color: var(--border);
+}
+.btn.danger {
+  color: var(--error);
+}
+.btn.danger:hover {
+  background: var(--error-soft);
+}
+.btn.danger.filled {
+  background: var(--error);
+  color: var(--surface);
+}
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  flex: none;
+}
+.icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.icon-btn.danger:hover {
+  color: var(--error);
+  background: var(--error-soft);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 0.85rem;
+}
+.empty {
+  color: var(--muted);
+  padding: 2rem 1rem;
+  text-align: center;
+  max-width: 32rem;
+  margin: 0 auto;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.chip.accent {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+kbd {
+  font-family: inherit;
+  font-size: 0.75rem;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 0.3rem;
+  background: var(--surface);
+}
+
+/* Page scaffolding inside the main area */
+.page {
+  padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 4rem;
+  max-width: 1200px;
+}
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+}
+.page-header h1 {
+  flex: 1;
+  min-width: 10rem;
+}

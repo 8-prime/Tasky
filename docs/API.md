@@ -1,8 +1,8 @@
 # Tasky API (v1)
 
-The server's HTTP + WebSocket contract, written for client authors (the Android app).
+The server's HTTP + WebSocket contract, written for client authors (the Android app and the web client).
 The Rust types in [`server/crates/tasky-api/src/lib.rs`](../server/crates/tasky-api/src/lib.rs) are the source of truth.
-Kotlin models generated from them are in [`api/kotlin/TaskyApi.kt`](../api/kotlin/TaskyApi.kt) (regenerate with `scripts/gen-api.sh`).
+Kotlin models generated from them are in [`api/kotlin/TaskyApi.kt`](../api/kotlin/TaskyApi.kt), TypeScript models for the web client in [`web/src/lib/api/tasky-api.ts`](../web/src/lib/api/tasky-api.ts) (regenerate both with `scripts/gen-api.sh`).
 A machine-readable OpenAPI 3.1 spec is served at `GET /api/v1/openapi.json` (copy: [`openapi.json`](openapi.json)).
 
 ## Conventions
@@ -442,6 +442,11 @@ Text frames containing `LiveEvent`:
 - `household_changed`: the name or member list changed. Refetch `GET /households/{hid}`.
 
 The server pings every 30 seconds. Client messages are ignored.
+
+**Browsers** can't set headers on a WebSocket. They offer the version and token as subprotocols instead:
+`new WebSocket(url, ["tasky", "tasky.v2", "tasky.bearer.<session_token>"])`. The server turns `tasky.v<N>` into
+`X-Tasky-Api-Version` and `tasky.bearer.<token>` into `Authorization` (only when those headers are missing), and
+answers with the subprotocol `tasky`. Clients that send the headers, like the Android app, are unaffected.
 
 ## Recommended unit codes
 

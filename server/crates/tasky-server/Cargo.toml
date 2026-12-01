@@ -3,6 +3,12 @@ name = "tasky-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+build = "build.rs"
+
+[features]
+# Embeds the web client from `web/dist` (build it first with `npm run build` in `web/`).
+# Without it, `/` serves a short page saying the web client isn't part of this build.
+web = []
 
 [dependencies]
 anyhow = "1.0.104"

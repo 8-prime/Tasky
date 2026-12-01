@@ -6,3 +6,9 @@ package = "dev.tasky.api"
 "Millis" = "Long"
 "Seq" = "Long"
 "MinorUnits" = "Long"
+
+[typescript.type_mappings]
+"Uuid" = "string"
+"Millis" = "number"
+"Seq" = "number"
+"MinorUnits" = "number"

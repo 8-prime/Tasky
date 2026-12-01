@@ -1,4 +1,6 @@
 server/target
+web/node_modules
+web/dist
 android
 api
 docs

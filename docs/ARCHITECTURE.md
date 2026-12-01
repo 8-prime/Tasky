@@ -1,6 +1,6 @@
 # Tasky architecture
 
-Tasky is a shared weekly meal planner and shopping list for a household. It has a self-hosted Rust server and an Android app.
+Tasky is a shared weekly meal planner and shopping list for a household. It has a self-hosted Rust server, an Android app and a web client served by the server.
 
 ## Product decisions
 
@@ -61,9 +61,29 @@ server/crates/tasky-server/src/
   auth.rs         passwords, sessions and API tokens, AuthUser extractor
   setup_token.rs  household creation token
   invite.rs       invite codes
+  web.rs          the embedded web client at /, browser live auth
+build.rs          embeds web/dist with the `web` feature
 migrations/       SQLite schema
 tests/            auth, API token, REST, sync, live and OpenAPI integration tests
 ```
+
+## Web client
+
+`web/`: Svelte 5, Vite and TypeScript, no other runtime dependencies. The release build is embedded into the
+server binary (`--features web`, always on in the Docker image) and served at `/`: API routes and the plain HTML
+pages keep priority, other GET paths fall back to `index.html`, hashed assets are cached for good and `index.html`
+is revalidated. Without the feature, `/` serves a placeholder, so server-only work doesn't need Node.
+
+- **Same origin, online only.** No server address to enter. The session token is kept in `localStorage`; the
+  household's data lives in memory and a reload starts with a full sync. Edits made while the server can't be
+  reached stay queued in memory (the page warns before closing with unsent changes). The Android app covers
+  offline use.
+- **Same protocol as the app.** `web/src/lib/sync/` ports the app's HLC, UUIDs, `OpApplier`, outbox store and
+  `SyncEngine`; `web/src/lib/domain/` ports its list, unit, category, meal-planning and expense logic. Tests
+  (vitest) mirror the Android unit tests.
+- **Live updates** use WebSocket subprotocols for the token and version (see API.md, "Live events").
+- **Desktop layout:** sidebar navigation, wide content, keyboard shortcuts (Alt+1–5 sections, `/` search in
+  meals, ← → weeks in the plan), and it still works in a narrow window.
 
 ## Android (next)
 
