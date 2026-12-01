@@ -189,6 +189,23 @@ enum class ErrorCode(val string: String) {
 	/// A read-only API token tried to change something (HTTP 403).
 	@SerialName("read_only_token")
 	ReadOnlyToken("read_only_token"),
+	/// Recipe import: the URL isn't a valid `http`/`https` URL, or carries credentials (HTTP 400).
+	@SerialName("invalid_url")
+	InvalidUrl("invalid_url"),
+	/// Recipe import: the URL (or a redirect) points to a local, private or otherwise
+	/// non-public address, which the server refuses to fetch (HTTP 400).
+	@SerialName("blocked_address")
+	BlockedAddress("blocked_address"),
+	/// Recipe import: the page couldn't be fetched (DNS, connection, timeout, error status,
+	/// too many redirects) (HTTP 502).
+	@SerialName("fetch_failed")
+	FetchFailed("fetch_failed"),
+	/// Recipe import: the page is larger than the server reads (HTTP 502).
+	@SerialName("too_large")
+	TooLarge("too_large"),
+	/// Recipe import: the URL doesn't point to an HTML page (HTTP 422).
+	@SerialName("not_html")
+	NotHtml("not_html"),
 }
 
 /// Body of every non-2xx response.
@@ -258,6 +275,26 @@ data class Member (
 data class HouseholdDetails (
 	val household: Household,
 	val members: List<Member>
+)
+
+/// One ingredient line of an imported recipe, split into amount, unit and name. Matching the
+/// name to an item of the household is left to the client.
+@Serializable
+data class IngredientDraft (
+	/// The line as written on the page (HTML removed, spaces collapsed).
+	val raw: String,
+	/// For a range (`2-3`), the upper bound.
+	val amount: Double? = null,
+	/// A recommended unit code (`g`, `kg`, `ml`, `l`, `tsp`, `tbsp`, `pcs`) where the page's
+	/// unit maps to one, otherwise a short English unit (`cup`, `pinch`, `can`, `clove`…).
+	/// Null when the line has no unit (e.g. "2 eggs").
+	val unit: String? = null,
+	/// What to buy, e.g. "onion". The whole line if it couldn't be split.
+	val name: String,
+	/// Text after a comma or in parentheses, e.g. "finely chopped".
+	val note: String? = null,
+	/// Ingredient group from a heading line like "For the sauce:".
+	val section: String? = null
 )
 
 /// `POST /api/v1/households/{household_id}/invites`
@@ -506,6 +543,13 @@ data class Op (
 	val action: OpAction
 )
 
+/// `POST /api/v1/recipes/parse`: the page to read a recipe from.
+@Serializable
+data class ParseRecipeRequest (
+	/// `http` or `https` URL of a recipe page.
+	val url: String
+)
+
 @Serializable
 enum class MealSlot(val string: String) {
 	@SerialName("breakfast")
@@ -531,6 +575,36 @@ data class PlanEntryData (
 	/// Servings to cook. Defaults to the household size (household meals) or 1 (personal).
 	val servings: Int? = null,
 	val note: String? = null
+)
+
+/// A recipe read from a web page, for the user to review. Nothing is saved: the client shows
+/// it, lets the user fix it and match ingredients to items, then saves a meal as usual
+/// (sync, or `POST /households/{household_id}/meals`).
+@Serializable
+data class RecipeDraft (
+	/// True if the page had a schema.org `Recipe` (JSON-LD). If false, only `name`,
+	/// `image_url` and `source_url` are filled in (from the page title and preview image).
+	val recipe_found: Boolean,
+	/// The page's address after redirects, or its canonical URL. Save it as the meal's `url`.
+	val source_url: String,
+	/// Recipe name. Empty if the page has no usable title.
+	val name: String,
+	/// Servings the ingredient amounts are for (`recipeYield`). Save as `default_servings`.
+	val servings: Int? = null,
+	val prep_minutes: Int? = null,
+	/// Cooking time. Falls back to the total time minus the prep time when the page only has
+	/// a total time.
+	val cook_minutes: Int? = null,
+	val image_url: String? = null,
+	/// From `keywords`: trimmed, deduplicated, at most 10.
+	val tags: List<String>,
+	val course: List<String>,
+	val cuisine: String? = null,
+	val diets: List<Diet>,
+	/// Not part of schema.org, so always null for now.
+	val difficulty: RecipeDifficulty? = null,
+	val steps: List<RecipeStep>,
+	val ingredients: List<IngredientDraft>
 )
 
 @Serializable

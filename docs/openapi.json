@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Tasky API",
-    "description": "Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.\n\n**Auth:** `Authorization: Bearer <token>`. Tokens are app sessions (`tsk_s_…`, from login) or API tokens (`tsk_a_…`, created with `POST /api/v1/tokens` from a signed-in session). An API token acts as its user in every household they belong to. It can't manage tokens, sessions, the password, the profile, invites or the account (`403 forbidden`); a read-only token can't change anything (`403 read_only_token`).\n\n**REST API:** `/api/v1/households/{household_id}/meals`, `/items`, `/categories`, `/lists` and `/plan` are plain JSON views of the household data for scripts and LLM tools. Writes become normal synced changes, so the app shows them at once. Get the household ID from `GET /api/v1/me`.\n\n**Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token, and requests to the REST API, don't need it (a missing header counts as the current version). Every response carries `X-Tasky-Server-Api-Version` and `X-Tasky-Min-Client-Api-Version`.\n\n**Errors:** every non-2xx response has the body `{\"error\": ErrorCode, \"message\": \"…\"}`.",
+    "description": "Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.\n\n**Auth:** `Authorization: Bearer <token>`. Tokens are app sessions (`tsk_s_…`, from login) or API tokens (`tsk_a_…`, created with `POST /api/v1/tokens` from a signed-in session). An API token acts as its user in every household they belong to. It can't manage tokens, sessions, the password, the profile, invites or the account (`403 forbidden`); a read-only token can't change anything (`403 read_only_token`).\n\n**REST API:** `/api/v1/households/{household_id}/meals`, `/items`, `/categories`, `/lists` and `/plan` are plain JSON views of the household data for scripts and LLM tools. Writes become normal synced changes, so the app shows them at once. Get the household ID from `GET /api/v1/me`.\n\n**Recipe import:** `POST /api/v1/recipes/parse {\"url\": …}` reads a recipe page into a draft without saving anything; save it with `POST /api/v1/households/{household_id}/meals`.\n\n**Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token, and requests to the REST API, don't need it (a missing header counts as the current version). Every response carries `X-Tasky-Server-Api-Version` and `X-Tasky-Min-Client-Api-Version`.\n\n**Errors:** every non-2xx response has the body `{\"error\": ErrorCode, \"message\": \"…\"}`.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -1834,6 +1834,82 @@
         }
       }
     },
+    "/api/v1/recipes/parse": {
+      "post": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Read a recipe from a web page",
+        "description": "Fetches the page and reads its schema.org `Recipe` (JSON-LD): name, servings, times, image, tags, course, cuisine, diets, steps and ingredient lines split into amount, unit, name and note. Pages without one give `recipe_found: false` with only the title and preview image. **Nothing is saved**: show the draft for review, then save it as a meal (sync, or `POST /households/{household_id}/meals` with `default_servings` = `servings`, `url` = `source_url`, and each ingredient as `item_name` = `name`). Only public `http`/`https` pages; at most 3 MB, 10 seconds and 5 redirects. Works with any token, read-only ones included.",
+        "operationId": "parse",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseRecipeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`; `invalid_url`: not an http(s) URL, or with credentials; `blocked_address`: the URL or a redirect points to a local or private address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`not_html`: the URL isn't a web page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`fetch_failed`: the page couldn't be loaded (error status, timeout, too many redirects…); `too_large`: over 3 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/server-info": {
       "get": {
         "tags": [
@@ -2856,7 +2932,12 @@
           "username_taken",
           "client_outdated",
           "internal",
-          "read_only_token"
+          "read_only_token",
+          "invalid_url",
+          "blocked_address",
+          "fetch_failed",
+          "too_large",
+          "not_html"
         ]
       },
       "ExpenseData": {
@@ -3227,6 +3308,53 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "IngredientDraft": {
+        "type": "object",
+        "description": "One ingredient line of an imported recipe, split into amount, unit and name. Matching the\nname to an item of the household is left to the client.",
+        "required": [
+          "raw",
+          "name"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "For a range (`2-3`), the upper bound."
+          },
+          "name": {
+            "type": "string",
+            "description": "What to buy, e.g. \"onion\". The whole line if it couldn't be split."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text after a comma or in parentheses, e.g. \"finely chopped\"."
+          },
+          "raw": {
+            "type": "string",
+            "description": "The line as written on the page (HTML removed, spaces collapsed)."
+          },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ingredient group from a heading line like \"For the sauce:\"."
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A recommended unit code (`g`, `kg`, `ml`, `l`, `tsp`, `tbsp`, `pcs`) where the page's\nunit maps to one, otherwise a short English unit (`cup`, `pinch`, `can`, `clove`…).\nNull when the line has no unit (e.g. \"2 eggs\")."
           }
         }
       },
@@ -5244,6 +5372,22 @@
         ],
         "description": "What an op does to its entity."
       },
+      "ParseRecipeRequest": {
+        "type": "object",
+        "description": "`POST /api/v1/recipes/parse`: the page to read a recipe from.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "`http` or `https` URL of a recipe page."
+          }
+        },
+        "example": {
+          "url": "https://example.com/recipes/lasagne"
+        }
+      },
       "PlanEntry": {
         "type": "object",
         "description": "A planned meal.",
@@ -5529,6 +5673,157 @@
           "medium",
           "hard"
         ]
+      },
+      "RecipeDraft": {
+        "type": "object",
+        "description": "A recipe read from a web page, for the user to review. Nothing is saved: the client shows\nit, lets the user fix it and match ingredients to items, then saves a meal as usual\n(sync, or `POST /households/{household_id}/meals`).",
+        "required": [
+          "recipe_found",
+          "source_url",
+          "name",
+          "tags",
+          "course",
+          "diets",
+          "steps",
+          "ingredients"
+        ],
+        "properties": {
+          "cook_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Cooking time. Falls back to the total time minus the prep time when the page only has\na total time."
+          },
+          "course": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cuisine": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "diets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Diet"
+            }
+          },
+          "difficulty": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecipeDifficulty",
+                "description": "Not part of schema.org, so always null for now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IngredientDraft"
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "Recipe name. Empty if the page has no usable title."
+          },
+          "prep_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "recipe_found": {
+            "type": "boolean",
+            "description": "True if the page had a schema.org `Recipe` (JSON-LD). If false, only `name`,\n`image_url` and `source_url` are filled in (from the page title and preview image)."
+          },
+          "servings": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Servings the ingredient amounts are for (`recipeYield`). Save as `default_servings`."
+          },
+          "source_url": {
+            "type": "string",
+            "description": "The page's address after redirects, or its canonical URL. Save it as the meal's `url`."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeStep"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "From `keywords`: trimmed, deduplicated, at most 10."
+          }
+        },
+        "example": {
+          "cook_minutes": 120,
+          "course": [
+            "Main"
+          ],
+          "cuisine": "Italian",
+          "diets": [],
+          "difficulty": null,
+          "image_url": "https://example.com/images/lasagne.jpg",
+          "ingredients": [
+            {
+              "amount": 500.0,
+              "name": "minced beef",
+              "note": null,
+              "raw": "500 g minced beef",
+              "section": null,
+              "unit": "g"
+            },
+            {
+              "amount": 1.0,
+              "name": "onion",
+              "note": "finely chopped",
+              "raw": "1 onion, finely chopped",
+              "section": null,
+              "unit": null
+            }
+          ],
+          "name": "Lasagne al forno",
+          "prep_minutes": 45,
+          "recipe_found": true,
+          "servings": 6,
+          "source_url": "https://example.com/recipes/lasagne",
+          "steps": [
+            {
+              "section": "Ragù",
+              "text": "Brown the minced beef with the onion."
+            },
+            {
+              "section": "Assembly",
+              "text": "Layer pasta, ragù and béchamel."
+            }
+          ],
+          "tags": [
+            "meal prep"
+          ]
+        }
       },
       "RecipeStep": {
         "type": "object",
@@ -5925,6 +6220,10 @@
     {
       "name": "plan",
       "description": "REST API for scripts and LLM tools: meal plan"
+    },
+    {
+      "name": "recipes",
+      "description": "Reading recipes from web pages (drafts, nothing is saved)"
     }
   ]
 }
