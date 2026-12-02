@@ -5,9 +5,15 @@ import dev.tasky.android.data.db.MealIngredientRow
 import dev.tasky.android.data.db.MealRow
 import dev.tasky.android.data.db.PlanEntryRow
 import dev.tasky.android.data.db.SyncStateRow
+import dev.tasky.android.data.db.courseList
+import dev.tasky.android.data.db.dietList
 import dev.tasky.android.data.db.mealSlotOf
+import dev.tasky.android.data.db.recipeDifficulty
+import dev.tasky.android.data.db.stepList
+import dev.tasky.android.data.db.tagList
 import dev.tasky.android.domain.CategoryIndex
 import dev.tasky.android.domain.ProposedContribution
+import dev.tasky.android.domain.RecipeImport
 import dev.tasky.android.sync.Hlc
 import dev.tasky.android.sync.LocalStore
 import dev.tasky.android.sync.Uuids
@@ -16,6 +22,7 @@ import dev.tasky.api.CategoryData
 import dev.tasky.api.CategoryField
 import dev.tasky.api.ContributionData
 import dev.tasky.api.ContributionField
+import dev.tasky.api.Diet
 import dev.tasky.api.EntityData
 import dev.tasky.api.EntityKind
 import dev.tasky.api.ExpenseData
@@ -37,6 +44,8 @@ import dev.tasky.api.Op
 import dev.tasky.api.OpAction
 import dev.tasky.api.PlanEntryData
 import dev.tasky.api.PlanEntryField
+import dev.tasky.api.RecipeDifficulty
+import dev.tasky.api.RecipeStep
 import dev.tasky.api.StoreData
 import dev.tasky.api.StoreField
 import kotlinx.coroutines.flow.Flow
@@ -291,21 +300,112 @@ class TaskyRepository(
 
     // ---------- meals ----------
 
-    suspend fun createMeal(name: String, defaultServings: Int, notes: String?, url: String?): String {
+    /** Everything the meal editor sets. Lists are stored as given (clean them first). */
+    data class MealInput(
+        val name: String,
+        val defaultServings: Int,
+        val notes: String? = null,
+        val url: String? = null,
+        val steps: List<RecipeStep> = emptyList(),
+        val prepMinutes: Int? = null,
+        val cookMinutes: Int? = null,
+        val imageUrl: String? = null,
+        val tags: List<String> = emptyList(),
+        val course: List<String> = emptyList(),
+        val cuisine: String? = null,
+        val diets: List<Diet> = emptyList(),
+        val difficulty: RecipeDifficulty? = null,
+    ) {
+        internal fun cleaned() = copy(
+            name = name.trim(), notes = notes.clean(), url = url.clean(), imageUrl = imageUrl.clean(), cuisine = cuisine.clean(),
+            steps = steps.mapNotNull { st -> st.text.trim().takeIf { it.isNotEmpty() }?.let { RecipeStep(it, st.section.clean()) } },
+            // The order of diets carries no meaning; keep them in the enum's order.
+            diets = diets.distinct().sortedBy { it.ordinal },
+        )
+    }
+
+    suspend fun createMeal(name: String, defaultServings: Int, notes: String?, url: String?): String =
+        createMeal(MealInput(name, defaultServings, notes, url))
+
+    suspend fun createMeal(input: MealInput): String = createMeal(input, emptyList())
+
+    /** One ingredient to create with a new meal (see [createMeal] with ingredients). */
+    data class IngredientInput(
+        val itemName: String,
+        val amount: Double?,
+        val unit: String?,
+        val note: String?,
+        val section: String?,
+    )
+
+    /**
+     * Creates a meal and its ingredients in one batch (an imported recipe). Item names are
+     * matched like [addIngredient] does; a new item used by several lines is created once.
+     */
+    suspend fun createMeal(input: MealInput, ingredients: List<IngredientInput>): String {
         val id = Uuids.v7()
-        val data = MealData(name = name.trim(), default_servings = defaultServings, notes = notes.clean(), url = url.clean())
-        commit(listOf(op(id, OpAction.Create(EntityData.Meal(data)))))
+        val i = input.cleaned()
+        val data = MealData(
+            name = i.name, default_servings = i.defaultServings, notes = i.notes, url = i.url, steps = i.steps,
+            prep_minutes = i.prepMinutes, cook_minutes = i.cookMinutes, image_url = i.imageUrl, tags = i.tags,
+            course = i.course, cuisine = i.cuisine, diets = i.diets, difficulty = i.difficulty,
+        )
+        val ops = mutableListOf(op(id, OpAction.Create(EntityData.Meal(data))))
+        val resolved = HashMap<String, String>()
+        for (ing in ingredients) {
+            val norm = normalizeName(ing.itemName)
+            if (norm.isEmpty()) continue
+            val itemId = resolved[norm] ?: resolveItem(ing.itemName, null, ing.unit).let { (itemId, itemOps) ->
+                ops += itemOps
+                resolved[norm] = itemId
+                itemId
+            }
+            val ingredient = MealIngredientData(
+                meal_id = id, item_id = itemId, amount = ing.amount, unit = ing.unit.clean(), note = ing.note.clean(),
+                section = ing.section.clean(),
+            )
+            ops += op(Uuids.v7(), OpAction.Create(EntityData.MealIngredient(ingredient)))
+        }
+        commit(ops)
         return id
     }
 
-    suspend fun updateMeal(cur: MealRow, name: String, defaultServings: Int, notes: String?, url: String?) = commit(
-        buildList {
-            if (name.trim() != cur.name) add(op(cur.id, OpAction.SetMeal(MealField.Name(name.trim()))))
-            if (defaultServings != cur.defaultServings) add(op(cur.id, OpAction.SetMeal(MealField.DefaultServings(defaultServings))))
-            if (notes.clean() != cur.notes) add(op(cur.id, OpAction.SetMeal(MealField.Notes(notes.clean()))))
-            if (url.clean() != cur.url) add(op(cur.id, OpAction.SetMeal(MealField.Url(url.clean()))))
-        },
-    )
+    /** Meals whose link points at the same page as [url] (for "already imported"). */
+    suspend fun mealsWithUrl(url: String): List<MealRow> =
+        queries.mealsNow().filter { RecipeImport.sameUrl(it.url, url) }
+
+    /** Changes the basic fields only; the recipe stays as it is. */
+    suspend fun updateMeal(cur: MealRow, name: String, defaultServings: Int, notes: String?, url: String?) =
+        updateMeal(
+            cur,
+            MealInput(
+                name, defaultServings, notes, url, cur.stepList, cur.prepMinutes, cur.cookMinutes, cur.imageUrl,
+                cur.tagList, cur.courseList, cur.cuisine, cur.dietList, cur.recipeDifficulty,
+            ),
+        )
+
+    /** Sends one `set` op per field that changed, so concurrent edits to other fields survive. */
+    suspend fun updateMeal(cur: MealRow, input: MealInput) {
+        val i = input.cleaned()
+        commit(
+            buildList {
+                fun set(f: MealField) = add(op(cur.id, OpAction.SetMeal(f)))
+                if (i.name != cur.name) set(MealField.Name(i.name))
+                if (i.defaultServings != cur.defaultServings) set(MealField.DefaultServings(i.defaultServings))
+                if (i.notes != cur.notes) set(MealField.Notes(i.notes))
+                if (i.url != cur.url) set(MealField.Url(i.url))
+                if (i.steps != cur.stepList) set(MealField.Steps(i.steps))
+                if (i.prepMinutes != cur.prepMinutes) set(MealField.PrepMinutes(i.prepMinutes))
+                if (i.cookMinutes != cur.cookMinutes) set(MealField.CookMinutes(i.cookMinutes))
+                if (i.imageUrl != cur.imageUrl) set(MealField.ImageUrl(i.imageUrl))
+                if (i.tags != cur.tagList) set(MealField.Tags(i.tags))
+                if (i.course != cur.courseList) set(MealField.Course(i.course))
+                if (i.cuisine != cur.cuisine) set(MealField.Cuisine(i.cuisine))
+                if (i.diets.toSet() != cur.dietList.toSet()) set(MealField.Diets(i.diets))
+                if (i.difficulty != cur.recipeDifficulty) set(MealField.Difficulty(i.difficulty))
+            },
+        )
+    }
 
     /**
      * Deletes a meal and its ingredients. Plan entries that used it keep its name as free text,
@@ -323,13 +423,23 @@ class TaskyRepository(
         return undoable(ops)
     }
 
-    suspend fun addIngredient(mealId: String, itemName: String, amount: Double?, unit: String?, note: String?) {
+    suspend fun addIngredient(mealId: String, itemName: String, amount: Double?, unit: String?, note: String?, section: String? = null) {
         val (itemId, itemOps) = resolveItem(itemName, null, unit)
-        val data = MealIngredientData(meal_id = mealId, item_id = itemId, amount = amount, unit = unit.clean(), note = note.clean())
+        val data = MealIngredientData(
+            meal_id = mealId, item_id = itemId, amount = amount, unit = unit.clean(), note = note.clean(), section = section.clean(),
+        )
         commit(itemOps + op(Uuids.v7(), OpAction.Create(EntityData.MealIngredient(data))))
     }
 
-    suspend fun updateIngredient(cur: MealIngredientRow, itemName: String, amount: Double?, unit: String?, note: String?) {
+    /** [section] stays as it is when not given. */
+    suspend fun updateIngredient(
+        cur: MealIngredientRow,
+        itemName: String,
+        amount: Double?,
+        unit: String?,
+        note: String?,
+        section: String? = cur.section,
+    ) {
         val (itemId, itemOps) = resolveItem(itemName, null, unit)
         commit(
             itemOps + buildList {
@@ -337,6 +447,7 @@ class TaskyRepository(
                 if (amount != cur.amount) add(op(cur.id, OpAction.SetMealIngredient(MealIngredientField.Amount(amount))))
                 if (unit.clean() != cur.unit) add(op(cur.id, OpAction.SetMealIngredient(MealIngredientField.Unit(unit.clean()))))
                 if (note.clean() != cur.note) add(op(cur.id, OpAction.SetMealIngredient(MealIngredientField.Note(note.clean()))))
+                if (section.clean() != cur.section) add(op(cur.id, OpAction.SetMealIngredient(MealIngredientField.Section(section.clean()))))
             },
         )
     }

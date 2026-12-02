@@ -6,9 +6,15 @@ import dev.tasky.android.data.TaskyRepository
 import dev.tasky.android.data.db.ItemRow
 import dev.tasky.android.data.db.MealIngredientRow
 import dev.tasky.android.data.db.MealRow
+import dev.tasky.android.domain.MealCatalog
+import dev.tasky.android.domain.MealFacets
+import dev.tasky.android.domain.MealFacts
+import dev.tasky.android.domain.MealFilter
+import dev.tasky.android.domain.MealSort
 import dev.tasky.android.ui.UndoController
 import dev.tasky.android.ui.UndoMessage
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -16,14 +22,59 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
-data class MealSummary(val meal: MealRow, val ingredientCount: Int)
+/** A meal in the catalog grid. */
+data class MealCard(val meal: MealRow, val facts: MealFacts)
 
-class MealsViewModel(repo: TaskyRepository) : ViewModel() {
-    val meals: StateFlow<List<MealSummary>?> = combine(repo.queries.meals(), repo.queries.allIngredients()) { meals, ings ->
-        val counts = ings.groupingBy { it.mealId }.eachCount()
-        meals.map { MealSummary(it, counts[it.id] ?: 0) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+data class CatalogState(
+    /** Null while loading. */
+    val cards: List<MealCard>? = null,
+    /** Meals in the catalog before filtering. */
+    val total: Int = 0,
+    val filter: MealFilter = MealFilter(),
+    val sort: MealSort = MealSort.Name,
+    val facets: MealFacets = MealFacets(emptyList(), emptyList(), emptyList()),
+    /** Items used as an ingredient somewhere, for the ingredient filter. */
+    val ingredientItems: List<ItemRow> = emptyList(),
+    val itemNames: Map<String, String> = emptyMap(),
+)
+
+/**
+ * The Meals tab. The filter lives here (not on disk), so it survives rotation and tab switches
+ * but starts empty in a new session.
+ */
+class MealsViewModel(repo: TaskyRepository, private val today: () -> LocalDate = LocalDate::now) : ViewModel() {
+    private val q = repo.queries
+    private val filter = MutableStateFlow(MealFilter())
+    private val sort = MutableStateFlow(MealSort.Name)
+
+    private val facts = combine(q.meals(), q.allIngredients(), q.items(), q.mealPlanEntries()) { meals, ings, items, entries ->
+        val names = items.associate { it.id to it.name }
+        val used = ings.map { it.itemId }.toSet()
+        Triple(
+            meals.associateBy { it.id },
+            MealCatalog.facts(meals, ings, names, entries, today()),
+            items.filter { it.id in used } to names,
+        )
+    }
+
+    val state: StateFlow<CatalogState> = combine(facts, filter, sort) { (meals, all, items), f, s ->
+        CatalogState(
+            cards = MealCatalog.apply(all, f, s, today()).map { MealCard(meals.getValue(it.id), it) },
+            total = all.size,
+            filter = f,
+            sort = s,
+            facets = MealCatalog.facets(all),
+            ingredientItems = items.first,
+            itemNames = items.second,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogState())
+
+    fun setQuery(query: String) = filter.update { it.copy(query = query) }
+    fun setSort(s: MealSort) { sort.value = s }
+    fun update(change: (MealFilter) -> MealFilter) = filter.update(change)
+    fun clearFilters() = filter.update { it.clearedChips() }
 }
 
 data class IngredientLine(val row: MealIngredientRow, val itemName: String)
@@ -36,6 +87,9 @@ data class MealEditState(
     val gone: Boolean = false,
     val ingredients: List<IngredientLine> = emptyList(),
     val items: List<ItemRow> = emptyList(),
+    /** Cuisines and tags used in the catalog, for suggestions. */
+    val cuisines: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -49,30 +103,38 @@ class MealEditViewModel(
     private var seen = false
 
     val state: StateFlow<MealEditState> = mealId.flatMapLatest { id ->
+        val catalog = q.meals().map { meals ->
+            val facts = MealCatalog.facts(meals, emptyList(), emptyMap(), emptyList(), LocalDate.now())
+            MealCatalog.facets(facts)
+        }
         if (id == null) {
-            q.items().map { items -> MealEditState(items = items) }
+            combine(q.items(), catalog) { items, facets ->
+                MealEditState(items = items, cuisines = facets.cuisines, tags = facets.tags)
+            }
         } else {
-            combine(q.meal(id), q.ingredients(id), q.items()) { meal, ings, items ->
+            combine(q.meal(id), q.ingredients(id), q.items(), catalog) { meal, ings, items, facets ->
                 if (meal != null) seen = true
                 val names = items.associate { it.id to it.name }
                 MealEditState(
                     mealId = id,
                     meal = meal,
                     gone = meal == null && seen,
-                    ingredients = ings.map { IngredientLine(it, names[it.itemId] ?: "?") }
-                        .sortedBy { it.itemName.lowercase() },
+                    // Ids are UUIDv7, so this is the order they were added in.
+                    ingredients = ings.sortedBy { it.id }.map { IngredientLine(it, names[it.itemId] ?: "?") },
                     items = items,
+                    cuisines = facets.cuisines,
+                    tags = facets.tags,
                 )
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MealEditState(mealId = initialId))
 
-    fun save(name: String, servings: Int, notes: String?, url: String?) = viewModelScope.launch {
+    fun save(input: TaskyRepository.MealInput) = viewModelScope.launch {
         val cur = state.value.meal
         if (cur == null) {
-            mealId.value = repo.createMeal(name, servings, notes, url)
+            mealId.value = repo.createMeal(input)
         } else {
-            repo.updateMeal(cur, name, servings, notes, url)
+            repo.updateMeal(cur, input)
         }
     }
 
@@ -81,13 +143,13 @@ class MealEditViewModel(
         undo.offer(UndoMessage.deleted(meal.name), repo.deleteMeal(meal, q.planEntriesForMeal(meal.id)))
     }
 
-    fun addIngredient(itemName: String, amount: Double?, unit: String?, note: String?) = viewModelScope.launch {
+    fun addIngredient(itemName: String, amount: Double?, unit: String?, note: String?, section: String?) = viewModelScope.launch {
         val id = mealId.value ?: return@launch
-        repo.addIngredient(id, itemName, amount, unit, note)
+        repo.addIngredient(id, itemName, amount, unit, note, section)
     }
 
-    fun updateIngredient(row: MealIngredientRow, itemName: String, amount: Double?, unit: String?, note: String?) =
-        viewModelScope.launch { repo.updateIngredient(row, itemName, amount, unit, note) }
+    fun updateIngredient(row: MealIngredientRow, itemName: String, amount: Double?, unit: String?, note: String?, section: String?) =
+        viewModelScope.launch { repo.updateIngredient(row, itemName, amount, unit, note, section) }
 
     fun deleteIngredient(line: IngredientLine) = viewModelScope.launch {
         undo.offer(UndoMessage.deleted(line.itemName), repo.deleteIngredient(line.row.id))

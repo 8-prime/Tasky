@@ -1,6 +1,10 @@
 package dev.tasky.android.ui.plan
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -56,7 +60,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tasky.android.R
 import dev.tasky.android.data.TaskyRepository
+import dev.tasky.android.data.db.ListRow
+import dev.tasky.android.data.db.MealRow
+import dev.tasky.android.data.db.MemberRow
 import dev.tasky.android.data.db.PlanEntryRow
+import dev.tasky.android.domain.ProposedContribution
+import dev.tasky.android.ui.meals.MealImage
 import dev.tasky.android.data.db.mealSlotOf
 import dev.tasky.android.domain.MealPlanning
 import dev.tasky.android.domain.Units
@@ -90,7 +99,7 @@ fun slotLabel(slot: MealSlot): String = stringResource(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlanScreen(vm: PlanViewModel) {
+fun PlanScreen(vm: PlanViewModel, onOpenMeal: (mealId: String, planEntryId: String) -> Unit = { _, _ -> }) {
     val s by vm.state.collectAsState()
     var dialog by remember { mutableStateOf<PlanDialog?>(null) }
     val today = LocalDate.now()
@@ -143,7 +152,13 @@ fun PlanScreen(vm: PlanViewModel) {
                     day = day,
                     isToday = day.date == today,
                     onAdd = { slot -> dialog = PlanDialog.Edit(day.date, slot, null) },
-                    onEntry = { dialog = PlanDialog.Actions(it) },
+                    // Planned catalog meals open the meal's page; long press (or free text) shows the actions.
+                    onEntry = { e ->
+                        val mealId = e.row.mealId
+                        if (mealId != null && e.isCatalogMeal) onOpenMeal(mealId, e.row.id)
+                        else dialog = PlanDialog.Actions(e)
+                    },
+                    onEntryActions = { dialog = PlanDialog.Actions(it) },
                 )
             }
         }
@@ -151,7 +166,10 @@ fun PlanScreen(vm: PlanViewModel) {
 
     when (val d = dialog) {
         null -> Unit
-        is PlanDialog.Edit -> EntryEditor(s, d.date, d.slot, d.entry, onDismiss = { dialog = null }) { existing, input ->
+        is PlanDialog.Edit -> EntryEditor(
+            s.meals, s.members, MealPlanning.weekDays(MealPlanning.weekStart(d.date)), d.date, d.slot, d.entry,
+            onDismiss = { dialog = null },
+        ) { existing, input ->
             vm.save(existing, input)
             dialog = null
         }
@@ -160,14 +178,28 @@ fun PlanScreen(vm: PlanViewModel) {
             onDismiss = { dialog = null },
             onEdit = { dialog = PlanDialog.Edit(LocalDate.parse(d.entry.row.date), mealSlotOf(d.entry.row.slot), d.entry.row) },
             onAddToList = { openAddToList(d.entry.row) },
+            onOpenMeal = d.entry.row.mealId?.takeIf { d.entry.isCatalogMeal }?.let { id -> { dialog = null; onOpenMeal(id, d.entry.row.id) } },
             onDelete = { vm.delete(d.entry); dialog = null },
         )
-        is PlanDialog.AddToList -> AddToListDialog(vm, s, d.entry, d.rows, onDismiss = { dialog = null })
+        is PlanDialog.AddToList -> AddToListDialog(
+            title = stringResource(if (d.entry == null) R.string.plan_add_week_to_list else R.string.plan_add_to_list),
+            lists = s.lists,
+            rows = d.rows,
+            headerPerMeal = d.entry == null,
+            onAdd = { listId, chosen -> vm.addToList(listId, chosen).join() },
+            onDismiss = { dialog = null },
+        )
     }
 }
 
 @Composable
-private fun DayCard(day: DayPlan, isToday: Boolean, onAdd: (MealSlot) -> Unit, onEntry: (EntryView) -> Unit) {
+private fun DayCard(
+    day: DayPlan,
+    isToday: Boolean,
+    onAdd: (MealSlot) -> Unit,
+    onEntry: (EntryView) -> Unit,
+    onEntryActions: (EntryView) -> Unit,
+) {
     val format = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()) }
     Card(
         colors = if (isToday) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else CardDefaults.cardColors(),
@@ -190,7 +222,7 @@ private fun DayCard(day: DayPlan, isToday: Boolean, onAdd: (MealSlot) -> Unit, o
                         modifier = Modifier.width(84.dp).padding(top = 12.dp),
                     )
                     Column(Modifier.weight(1f)) {
-                        day.slots[slot].orEmpty().forEach { e -> EntryLine(e) { onEntry(e) } }
+                        day.slots[slot].orEmpty().forEach { e -> EntryLine(e, onClick = { onEntry(e) }, onLongClick = { onEntryActions(e) }) }
                     }
                     IconButton(onClick = { onAdd(slot) }) {
                         Icon(Icons.Filled.Add, stringResource(R.string.plan_add_to_slot, slotLabel(slot)))
@@ -201,27 +233,53 @@ private fun DayCard(day: DayPlan, isToday: Boolean, onAdd: (MealSlot) -> Unit, o
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EntryLine(e: EntryView, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp)) {
-        Text(e.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val details = buildList {
-            add(e.ownerName ?: stringResource(R.string.plan_household))
-            add(pluralStringResource(R.plurals.meals_summary_servings, e.servings, e.servings))
-            if (e.onListCount > 0) add(stringResource(R.string.plan_on_list))
-            e.row.note?.let { add(it) }
+private fun EntryLine(e: EntryView, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = stringResource(R.string.plan_entry_actions),
+            )
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (e.isCatalogMeal) {
+            MealImage(e.imageUrl, e.title, Modifier.padding(end = 10.dp).size(40.dp).clip(MaterialTheme.shapes.small), small = true)
         }
-        Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.72f))
+        Column(Modifier.weight(1f)) { EntryText(e) }
     }
 }
 
 @Composable
-private fun EntryActions(e: EntryView, onDismiss: () -> Unit, onEdit: () -> Unit, onAddToList: () -> Unit, onDelete: () -> Unit) {
+private fun EntryText(e: EntryView) {
+    Text(e.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val details = buildList {
+        add(e.ownerName ?: stringResource(R.string.plan_household))
+        add(pluralStringResource(R.plurals.meals_summary_servings, e.servings, e.servings))
+        if (e.onListCount > 0) add(stringResource(R.string.plan_on_list))
+        e.row.note?.let { add(it) }
+    }
+    Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.72f))
+}
+
+@Composable
+private fun EntryActions(
+    e: EntryView,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onAddToList: () -> Unit,
+    onOpenMeal: (() -> Unit)?,
+    onDelete: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(e.title) },
         text = {
             Column {
+                if (onOpenMeal != null) TextButton(onClick = onOpenMeal) { Text(stringResource(R.string.plan_open_meal)) }
                 TextButton(onClick = onEdit) { Text(stringResource(R.string.action_edit)) }
                 TextButton(onClick = onAddToList, enabled = e.hasIngredients) { Text(stringResource(R.string.plan_add_to_list)) }
                 if (!e.hasIngredients) {
@@ -234,28 +292,34 @@ private fun EntryActions(e: EntryView, onDismiss: () -> Unit, onEdit: () -> Unit
     )
 }
 
+/**
+ * Creates or edits a plan entry. [days] are offered in the day picker (the entry's week in the
+ * planner; the next weeks on a meal's page). A new entry starts with [initialMealId].
+ */
 @Composable
-private fun EntryEditor(
-    s: PlanState,
+internal fun EntryEditor(
+    meals: List<MealRow>,
+    members: List<MemberRow>,
+    days: List<LocalDate>,
     date: LocalDate,
     slot: MealSlot,
     entry: PlanEntryRow?,
+    initialMealId: String? = null,
     onDismiss: () -> Unit,
     onSave: (PlanEntryRow?, TaskyRepository.PlanEntryInput) -> Unit,
 ) {
     var day by rememberSaveable { mutableStateOf(date.toString()) }
     var slotValue by rememberSaveable { mutableStateOf(slot) }
-    var mealId by rememberSaveable { mutableStateOf(entry?.mealId ?: if (entry == null) s.meals.firstOrNull()?.id else null) }
+    var mealId by rememberSaveable { mutableStateOf(entry?.mealId ?: if (entry == null) initialMealId ?: meals.firstOrNull()?.id else null) }
     var freeText by rememberSaveable { mutableStateOf(entry?.freeText.orEmpty()) }
     var owner by rememberSaveable { mutableStateOf(entry?.ownerUserId) }
     var servings by rememberSaveable { mutableStateOf(entry?.servings?.toString().orEmpty()) }
     var note by rememberSaveable { mutableStateOf(entry?.note.orEmpty()) }
 
     val dayFormat = remember { DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.getDefault()) }
-    val weekStart = MealPlanning.weekStart(date)
     val servingsValue = servings.trim().toIntOrNull()
     val servingsError = servings.isNotBlank() && (servingsValue == null || servingsValue !in 1..1000)
-    val defaultServings = if (owner == null) s.members.size.coerceAtLeast(1) else 1
+    val defaultServings = if (owner == null) members.size.coerceAtLeast(1) else 1
     val valid = (mealId != null || freeText.isNotBlank()) && !servingsError
     val otherLabel = stringResource(R.string.plan_other_meal)
 
@@ -277,7 +341,7 @@ private fun EntryEditor(
     ) {
         Picker(
             R.string.plan_meal,
-            s.meals.map<_, Pair<String?, String>> { it.id to it.name } + (null to otherLabel),
+            meals.map<_, Pair<String?, String>> { it.id to it.name } + (null to otherLabel),
             mealId,
             { mealId = it },
         )
@@ -286,13 +350,13 @@ private fun EntryEditor(
         }
         Picker(
             R.string.plan_for,
-            listOf<Pair<String?, String>>(null to stringResource(R.string.plan_household)) + s.members.map { it.userId to it.displayName },
+            listOf<Pair<String?, String>>(null to stringResource(R.string.plan_household)) + members.map { it.userId to it.displayName },
             owner,
             { owner = it },
         )
         Picker(
             R.string.plan_day,
-            MealPlanning.weekDays(weekStart).map { it.toString() to it.format(dayFormat) },
+            days.map { it.toString() to it.format(dayFormat) },
             day,
             { day = it },
         )
@@ -312,30 +376,41 @@ private fun EntryEditor(
     }
 }
 
+/**
+ * The "add to list" checklist. [headerPerMeal] puts day and meal above each meal's ingredients
+ * (for a whole week). Ingredients already added from the same plan entry start unticked.
+ */
 @Composable
-private fun AddToListDialog(vm: PlanViewModel, s: PlanState, entry: PlanEntryRow?, rows: List<ProposalRow>, onDismiss: () -> Unit) {
+internal fun AddToListDialog(
+    title: String,
+    lists: List<ListRow>,
+    rows: List<ProposalRow>,
+    headerPerMeal: Boolean,
+    onAdd: suspend (listId: String, chosen: List<ProposedContribution>) -> Unit,
+    onDismiss: () -> Unit,
+) {
     // Ingredients already put on a list from these entries start unticked.
     val selected = remember(rows) { mutableStateListOf<String>().apply { addAll(rows.filter { !it.alreadyAdded }.map { it.proposal.id }) } }
-    var listId by rememberSaveable { mutableStateOf(s.lists.firstOrNull()?.id) }
+    var listId by rememberSaveable { mutableStateOf(lists.firstOrNull()?.id) }
     val scope = rememberCoroutineScope()
     val dayFormat = remember { DateTimeFormatter.ofPattern("EEE", Locale.getDefault()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (entry == null) R.string.plan_add_week_to_list else R.string.plan_add_to_list)) },
+        title = { Text(title) },
         text = {
             val r = rows
             when {
                 r.isEmpty() -> Text(stringResource(R.string.plan_nothing_to_add))
                 else -> Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.plan_untick_help), style = MaterialTheme.typography.bodySmall)
-                    if (s.lists.size > 1) {
-                        Picker(R.string.plan_list, s.lists.map<_, Pair<String?, String>> { it.id to it.name }, listId, { listId = it })
+                    if (lists.size > 1) {
+                        Picker(R.string.plan_list, lists.map<_, Pair<String?, String>> { it.id to it.name }, listId, { listId = it })
                     }
                     var lastHeader: String? = null
                     r.forEach { row ->
                         val p = row.proposal
-                        val header = if (entry == null) "${LocalDate.parse(p.date).format(dayFormat)} · ${p.mealName}" else null
+                        val header = if (headerPerMeal) "${LocalDate.parse(p.date).format(dayFormat)} · ${p.mealName}" else null
                         if (header != null && header != lastHeader) {
                             lastHeader = header
                             Text(header, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
@@ -370,7 +445,7 @@ private fun AddToListDialog(vm: PlanViewModel, s: PlanState, entry: PlanEntryRow
                 onClick = {
                     val chosen = rows.map { it.proposal }.filter { it.id in selected }
                     scope.launch {
-                        vm.addToList(listId!!, chosen)
+                        onAdd(listId!!, chosen)
                         onDismiss()
                     }
                 },

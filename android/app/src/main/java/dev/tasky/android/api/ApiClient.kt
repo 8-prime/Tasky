@@ -10,6 +10,8 @@ import dev.tasky.api.InviteResponse
 import dev.tasky.api.JoinHouseholdRequest
 import dev.tasky.api.LoginRequest
 import dev.tasky.api.MeResponse
+import dev.tasky.api.ParseRecipeRequest
+import dev.tasky.api.RecipeDraft
 import dev.tasky.api.ServerInfo
 import dev.tasky.api.SyncRequest
 import dev.tasky.api.SyncResponse
@@ -45,6 +47,11 @@ fun interface SyncApi {
     suspend fun sync(householdId: String, request: SyncRequest): SyncResponse
 }
 
+/** Recipe import (docs/API.md, "Importing recipes"); faked in tests. */
+fun interface RecipeApi {
+    suspend fun parseRecipe(url: String): RecipeDraft
+}
+
 /**
  * REST client for one server. [token] is sent as a bearer token when present.
  * [onUnauthorized] runs when an authenticated request gets a 401 (session revoked).
@@ -57,7 +64,7 @@ class ApiClient(
     private val token: String? = null,
     private val gate: VersionGate = VersionGate(),
     private val onUnauthorized: () -> Unit = {},
-) : SyncApi {
+) : SyncApi, RecipeApi {
     val serverUrl: String = ServerUrl.normalize(baseUrl)
     private val api = "$serverUrl/api/v1"
 
@@ -76,6 +83,9 @@ class ApiClient(
         send("PATCH", "/households/$id", req)
     suspend fun createInvite(householdId: String): InviteResponse =
         send("POST", "/households/$householdId/invites", "{}", serializer<InviteResponse>())
+
+    /** Reads a recipe page into a draft; nothing is saved. */
+    override suspend fun parseRecipe(url: String): RecipeDraft = post("/recipes/parse", ParseRecipeRequest(url))
 
     override suspend fun sync(householdId: String, request: SyncRequest): SyncResponse =
         post("/households/$householdId/sync", request)

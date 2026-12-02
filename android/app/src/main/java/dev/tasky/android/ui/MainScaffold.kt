@@ -1,5 +1,9 @@
 package dev.tasky.android.ui
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import dev.tasky.android.ui.meals.RecipeImportViewModel
+import dev.tasky.android.ui.meals.RecipeImportScreen
+import dev.tasky.android.ui.meals.NewMeal
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -54,6 +58,10 @@ import dev.tasky.android.ui.list.ShoppingListScreen
 import dev.tasky.android.ui.list.ShoppingListViewModel
 import dev.tasky.android.ui.meals.MealEditScreen
 import dev.tasky.android.ui.meals.MealEditViewModel
+import dev.tasky.android.ui.cooking.CookingScreen
+import dev.tasky.android.ui.cooking.CookingViewModel
+import dev.tasky.android.ui.meals.MealPageScreen
+import dev.tasky.android.ui.meals.MealPageViewModel
 import dev.tasky.android.ui.meals.MealsScreen
 import dev.tasky.android.ui.meals.MealsViewModel
 import dev.tasky.android.ui.plan.PlanScreen
@@ -73,6 +81,12 @@ import kotlinx.serialization.Serializable
 @Serializable object ExpensesRoute
 @Serializable object HouseholdRoute
 @Serializable data class MealEditRoute(val mealId: String? = null)
+/** A meal's page; from the planner with the entry, so it starts at the planned servings. */
+@Serializable data class MealRoute(val mealId: String, val planEntryId: String? = null)
+/** Import from URL; [url] comes from a shared link, which is read right away ([autoStart]). */
+@Serializable data class RecipeImportRoute(val url: String? = null, val autoStart: Boolean = false)
+/** Cooking mode for a meal at the servings chosen on its page. */
+@Serializable data class CookRoute(val mealId: String, val planEntryId: String? = null, val servings: Int = 0)
 @Serializable object StoresRoute
 @Serializable data class StoreEditRoute(val storeId: String)
 
@@ -87,7 +101,7 @@ private val tabs = listOf(
 )
 
 @Composable
-fun MainScaffold(container: AppContainer) {
+fun MainScaffold(container: AppContainer, sharedUrl: MutableStateFlow<String?> = MutableStateFlow(null)) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
@@ -95,6 +109,14 @@ fun MainScaffold(container: AppContainer) {
     val destination = backStack?.destination
     val onTab = tabs.any { tab -> destination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true }
 
+    // A timer notification was tapped: back to cooking mode for its meal.
+    LaunchedEffect(Unit) {
+        container.timers.openRequests.collect { ref ->
+            if (ref == null) return@collect
+            container.timers.openRequests.value = null
+            nav.navigate(CookRoute(ref.mealId, ref.planEntryId, ref.servings)) { launchSingleTop = true }
+        }
+    }
     // Ops the server refused (e.g. invalid input that slipped through): tell the user.
     LaunchedEffect(Unit) {
         container.syncEngine.rejections.collect { snackbar.showSnackbar(resources.getString(R.string.error_rejected, it.message)) }
@@ -106,6 +128,15 @@ fun MainScaffold(container: AppContainer) {
                 // Not in this effect: a newer offer must not cancel an undo that has started.
                 container.scope.launch { container.undo.undo(offer) }
             }
+        }
+    }
+
+    // A recipe link shared to the app (cold start or while running): import it.
+    val shared by sharedUrl.collectAsState()
+    LaunchedEffect(shared) {
+        shared?.let {
+            sharedUrl.value = null
+            nav.navigate(RecipeImportRoute(it, autoStart = true))
         }
     }
 
@@ -158,10 +189,47 @@ fun MainScaffold(container: AppContainer) {
                 StoreEditScreen(viewModel { StoreEditViewModel(container.repository, route.storeId, container.undo) }) { nav.popBackStack() }
             }
             composable<PlanRoute> {
-                PlanScreen(viewModel { PlanViewModel(container.repository, container.sessions, container.undo) })
+                PlanScreen(viewModel { PlanViewModel(container.repository, container.sessions, container.undo) }) { mealId, entryId ->
+                    nav.navigate(MealRoute(mealId, entryId))
+                }
             }
             composable<MealsRoute> {
-                MealsScreen(viewModel { MealsViewModel(container.repository) }) { id -> nav.navigate(MealEditRoute(id)) }
+                MealsScreen(
+                    viewModel { MealsViewModel(container.repository) },
+                    onOpen = { id -> nav.navigate(MealRoute(id)) },
+                    onNewMeal = { kind ->
+                        when (kind) {
+                            NewMeal.Import -> nav.navigate(RecipeImportRoute())
+                            NewMeal.Write -> nav.navigate(MealEditRoute(null))
+                        }
+                    },
+                )
+            }
+            composable<RecipeImportRoute> { entry ->
+                val route = entry.toRoute<RecipeImportRoute>()
+                RecipeImportScreen(
+                    viewModel { RecipeImportViewModel(container.repository, container::sessionApi, route.url, route.autoStart) },
+                    onClose = { nav.popBackStack() },
+                    onOpenMeal = { id ->
+                        nav.navigate(MealRoute(id)) { popUpTo<RecipeImportRoute> { inclusive = true } }
+                    },
+                )
+            }
+            composable<MealRoute> { entry ->
+                val route = entry.toRoute<MealRoute>()
+                MealPageScreen(
+                    viewModel { MealPageViewModel(container.repository, route.mealId, route.planEntryId, container.undo) },
+                    onBack = { nav.popBackStack() },
+                    onEdit = { nav.navigate(MealEditRoute(route.mealId)) },
+                    onCook = { servings -> nav.navigate(CookRoute(route.mealId, route.planEntryId, servings)) },
+                )
+            }
+            composable<CookRoute> { entry ->
+                val route = entry.toRoute<CookRoute>()
+                CookingScreen(
+                    viewModel { CookingViewModel(container.repository, container.timers, route.mealId, route.planEntryId, route.servings) },
+                    onClose = { nav.popBackStack() },
+                )
             }
             composable<MealEditRoute> { entry ->
                 val route = entry.toRoute<MealEditRoute>()

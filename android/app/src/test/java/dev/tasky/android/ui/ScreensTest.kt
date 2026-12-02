@@ -34,10 +34,17 @@ import dev.tasky.android.ui.list.ShoppingListScreen
 import dev.tasky.android.ui.list.ShoppingListViewModel
 import dev.tasky.android.ui.meals.MealEditScreen
 import dev.tasky.android.ui.meals.MealEditViewModel
+import dev.tasky.android.ui.meals.MealPageScreen
+import dev.tasky.android.ui.meals.MealPageViewModel
+import dev.tasky.android.ui.meals.MealsScreen
+import dev.tasky.android.ui.meals.MealsViewModel
 import dev.tasky.android.ui.plan.PlanScreen
 import dev.tasky.android.ui.plan.PlanViewModel
 import dev.tasky.android.ui.theme.TaskyTheme
+import dev.tasky.api.Diet
 import dev.tasky.api.ListKind
+import dev.tasky.api.RecipeDifficulty
+import dev.tasky.api.RecipeStep
 import dev.tasky.api.MealSlot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -238,7 +245,7 @@ class ScreensTest {
         val vm = MealEditViewModel(repo, null)
         compose.setContent { TaskyTheme { MealEditScreen(vm) {} } }
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Pancakes")
-        compose.onNode(hasText("Create meal") and hasClickAction()).performClick()
+        compose.onNode(hasText("Create meal") and hasClickAction()).performScrollTo().performClick()
         waitFor("Add ingredient")
         val q = db.queries()
         waitForDb { q.meals().first().singleOrNull()?.name == "Pancakes" }
@@ -285,6 +292,115 @@ class ScreensTest {
             assertEquals(Uuids.contributionId(entryId, ingredient.id), c.id)
             assertEquals(1.0, c.amount)
         }
+    }
+
+    /** Seeds a small catalog: (pizza id, curry id). */
+    private fun seedRecipes(): Pair<String, String> = runBlocking {
+        val pizza = repo.createMeal(
+            TaskyRepository.MealInput(
+                "Pizza", 2, steps = listOf(RecipeStep("Knead the dough.", "Dough"), RecipeStep("Let it rise.", "Dough"), RecipeStep("Bake.")),
+                prepMinutes = 20, cookMinutes = 12, course = listOf("Main"), cuisine = "Italian", diets = listOf(Diet.Vegetarian),
+                difficulty = RecipeDifficulty.Medium, tags = listOf("weekend"),
+            ),
+        )
+        repo.addIngredient(pizza, "Flour", 250.0, "g", null, "Dough")
+        repo.addIngredient(pizza, "Basil", null, null, "fresh")
+        val curry = repo.createMeal(TaskyRepository.MealInput("Chicken curry", 4, prepMinutes = 15, cookMinutes = 30))
+        repo.addIngredient(curry, "Rice", 400.0, "g", null)
+        repo.addIngredient(curry, "Chicken", 500.0, "g", null)
+        pizza to curry
+    }
+
+    @Test
+    fun catalogSearchesAndFilters() {
+        seedRecipes()
+        val vm = MealsViewModel(repo)
+        var opened: String? = null
+        compose.setContent { TaskyTheme { MealsScreen(vm, onOpen = { opened = it }, onNewMeal = {}) } }
+        waitFor("Chicken curry")
+        compose.onNodeWithText("Pizza").assertExists()
+        compose.onNodeWithText("32 min · Medium", substring = true).assertExists()
+
+        // Search matches ingredient names too.
+        compose.onNode(hasSetTextAction()).performTextInput("RICE")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Pizza")).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Chicken curry").assertExists()
+        compose.onNode(hasContentDescription("Clear search")).performClick()
+        waitFor("Pizza")
+
+        // Filters show as removable chips and the count on the filter button.
+        vm.update { it.copy(diets = setOf(Diet.Vegan)) }
+        waitFor("No meals match")
+        compose.onNode(hasContentDescription("Filters, 1 active")).assertExists()
+        vm.update { it.copy(diets = setOf(Diet.Vegetarian)) } // vegetarian pizza
+        waitFor("Pizza")
+        compose.onAllNodes(hasText("Chicken curry")).assertCountEquals(0)
+        compose.onNode(hasText("Clear all") and hasClickAction()).performClick()
+        waitFor("Chicken curry")
+        assertEquals(0, vm.state.value.filter.activeCount)
+
+        compose.onNodeWithText("Pizza").performClick()
+        assertEquals(runBlocking { db.queries().meals().first().single { it.name == "Pizza" }.id }, opened)
+    }
+
+    @Test
+    fun mealPageScalesAndGroups() {
+        val (pizza, _) = seedRecipes()
+        val vm = MealPageViewModel(repo, pizza, null)
+        compose.setContent { TaskyTheme { MealPageScreen(vm, onBack = {}, onEdit = {}) } }
+        waitFor("250 g")
+        compose.onNodeWithText("Prep 20 min · Cook 12 min · Total 32 min").assertExists()
+        compose.onAllNodes(hasText("Dough")).assertCountEquals(2) // ingredient and step section
+        compose.onNodeWithText("Knead the dough.").assertExists()
+        compose.onNodeWithText("3.").assertExists()
+        // No cooking mode yet: the button stays hidden.
+        compose.onAllNodes(hasText("Cook") and hasClickAction()).assertCountEquals(0)
+
+        compose.onNode(hasContentDescription("More servings")).performClick()
+        waitFor("375 g")
+        compose.onNodeWithText("The recipe is for 2 servings.").assertExists()
+    }
+
+    @Test
+    fun mealPageFromThePlannerStartsAtPlannedServingsAndAddsWithTheEntrysIds() {
+        val (_, curry) = seedRecipes()
+        val entry = runBlocking {
+            repo.createList("Groceries")
+            repo.createPlanEntry(TaskyRepository.PlanEntryInput(LocalDate.now().toString(), MealSlot.Dinner, null, curry, null, 2, null))
+        }
+        val vm = MealPageViewModel(repo, curry, entry)
+        compose.setContent { TaskyTheme { MealPageScreen(vm, onBack = {}, onEdit = {}) } }
+        waitFor("200 g") // 400 g for 4, planned for 2
+        compose.onNode(hasContentDescription("More servings")).performClick()
+        waitFor("300 g")
+        compose.onNode(hasText("Add to list") and hasClickAction()).performClick()
+        waitFor("Add 2 items")
+        compose.onNode(hasText("Add 2 items") and hasClickAction()).performClick()
+        val q = db.queries()
+        waitForDb { q.contributionsOfPlanEntry(entry).size == 2 }
+        runBlocking {
+            val rice = q.allIngredients().first().single { it.amount == 400.0 }
+            val c = q.contributionsOfPlanEntry(entry).single { it.amount == 300.0 }
+            assertEquals(Uuids.contributionId(entry, rice.id), c.id)
+        }
+    }
+
+    @Test
+    fun plannerOpensTheMealPage() {
+        val (_, curry) = seedRecipes()
+        val entry = runBlocking {
+            repo.createPlanEntry(TaskyRepository.PlanEntryInput(LocalDate.now().toString(), MealSlot.Dinner, null, curry, null, 2, null))
+        }
+        val sessions = dev.tasky.android.data.SessionStore(ApplicationProvider.getApplicationContext(), PlainBox)
+        var opened: Pair<String, String>? = null
+        val vm = PlanViewModel(repo, sessions)
+        compose.setContent { TaskyTheme { PlanScreen(vm) { m, e -> opened = m to e } } }
+        waitFor("Chicken curry")
+        compose.onNodeWithText("Chicken curry").performClick()
+        assertEquals(curry to entry, opened)
+        // Long press still offers the entry's actions.
+        compose.onNodeWithText("Chicken curry").performTouchInput { longClick() }
+        waitFor("Show recipe")
     }
 
     /** Opt-in (needs TASKY_TEST_SERVER/TASKY_TEST_SETUP_TOKEN): onboarding screens against a real server. */

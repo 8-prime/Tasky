@@ -84,7 +84,8 @@ is revalidated. Without the feature, `/` serves a placeholder, so server-only wo
   offline use.
 - **Same protocol as the app.** `web/src/lib/sync/` ports the app's HLC, UUIDs, `OpApplier`, outbox store and
   `SyncEngine`; `web/src/lib/domain/` ports its list, unit, category, meal-planning and expense logic. Tests
-  (vitest) mirror the Android unit tests.
+  (vitest) mirror the Android unit tests. Where both must agree exactly (meal catalog search, filters and sort), the cases
+  live once in `docs/fixtures/` as JSON and both test suites run them (see `docs/fixtures/README.md`).
 - **Live updates** use WebSocket subprotocols for the token and version (see API.md, "Live events").
 - **Desktop layout:** sidebar navigation, wide content, keyboard shortcuts (Alt+1–5 sections, `/` search in
   meals, ← → weeks in the plan), and it still works in a narrow window.
