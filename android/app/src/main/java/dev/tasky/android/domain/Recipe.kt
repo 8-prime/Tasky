@@ -12,8 +12,10 @@ data class Section<T>(val title: String?, val entries: List<T>)
 data class NumberedStep(val number: Int, val text: String)
 
 object Recipe {
+    // Never start a character class with ':' (`[:...`): Android's ICU regex reads `[:` as a POSIX
+    // class like `[:alpha:]` and throws, while the JVM (unit tests) accepts it. See IcuRegexSafetyTest.
     private val NUMBERING = Regex(
-        """^(?:(?:step|schritt)\s*\d+\s*[:.)\-–]?|\d+\s*[.):](?!\d)|[-•*·–](?=\s))\s*""",
+        """^(?:(?:step|schritt)\s*\d+\s*[.:)\-–]?|\d+\s*[.):](?!\d)|[-•*·–](?=\s))\s*""",
         RegexOption.IGNORE_CASE,
     )
 
