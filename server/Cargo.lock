@@ -2242,7 +2242,7 @@ dependencies = [
 
 [[package]]
 name = "tasky-api"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "tasky-server"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "argon2",
