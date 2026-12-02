@@ -89,7 +89,7 @@
         {#each meal.tags ?? [] as t (t)}<span class="chip tag">#{t}</span>{/each}
       </div>
       <div class="actions">
-        <a class="btn accent" href="/meals/{meal.id}/cook" onclick={link}><Icon name="play" size={18} /> Cook</a>
+        <a class="btn accent" href="/meals/{meal.id}/cook{servings !== meal.default_servings && servings >= 1 ? `?servings=${Math.round(servings)}` : ''}" onclick={link} title="Cooking mode, one step at a time"><Icon name="play" size={18} /> Cook</a>
         <button class="btn outlined" type="button" onclick={() => (planning = true)}><Icon name="calendar" size={18} /> Plan…</button>
         <button class="btn outlined" type="button" onclick={() => (adding = true)}><Icon name="cart" size={18} /> Add to list</button>
         <a class="btn outlined" href="/meals/{meal.id}/edit" onclick={link} title="Edit (E)"><Icon name="edit" size={18} /> Edit</a>

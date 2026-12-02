@@ -1,0 +1,40 @@
+{
+  "_semantics": [
+    "Durations in recipe step text, English and German. Each case lists every duration found, in order: `match` is the exact substring of `text`, `seconds` its length, `name` the timer name.",
+    "A duration is a number followed by a unit, matched ignoring case. Numbers: integers, decimals with `.` or `,`, the fractions ½ ¼ ¾ ⅓ ⅔ alone or after a number (`1½`, `1 ½`). Units: hours = h, hr, hrs, hour(s), Std, Stunde(n); minutes = min, mins, minute(s), Minute(n); seconds = sec, secs, second(s), Sek, Sekunde(n). An abbreviation may end in `.` (`Min.`, `Std.`), which is part of the match. A `-` may stand between number and unit (`10-minute`).",
+    "Nothing letter- or digit-like may stand right before the number (no `.` or `,` either) or right after the unit.",
+    "Ranges `a-b`, `a–b`, `a to b`, `a bis b`, `a or b`, `a oder b` use the upper bound b.",
+    "Without a number: `an hour`, `half an hour`, `a half hour`, `eine Stunde`, `einer Stunde`, `eine halbe Stunde`, `einer halben Stunde`.",
+    "Parts with falling units joined by nothing, `,`, `and`, `und` or `&` are one duration (`1 hour 15 minutes`, `1 Stunde und 30 Minuten`). Seconds are rounded to whole seconds; durations of 0 seconds are dropped.",
+    "Timer name: within the sentence the duration is in (sentences as in cooking-step-split.json), the words (a letter, then letters, `'`, `’` or `-`) right before the duration, back to the nearest `,` `;` `:` or clause word (and und then dann or oder until bis while während), without fillers (see `StepTimers.FILLER` in the Android code: articles, prepositions and the like), one-letter words and unit words. If fewer than two words are left, add the words after the duration up to the next such stop. Take the first three, upper-case the first letter. Empty when nothing is left."
+  ],
+  "cases": [
+    { "text": "Simmer the sauce for 10 minutes.", "expected": [{ "match": "10 minutes", "seconds": 600, "name": "Simmer sauce" }] },
+    { "text": "Cook pasta 10 min, stirring now and then.", "expected": [{ "match": "10 min", "seconds": 600, "name": "Cook pasta" }] },
+    { "text": "Die Zwiebeln 5-7 Minuten glasig dünsten.", "expected": [{ "match": "5-7 Minuten", "seconds": 420, "name": "Zwiebeln glasig dünsten" }] },
+    { "text": "Braise for 1 hour 15 minutes until tender.", "expected": [{ "match": "1 hour 15 minutes", "seconds": 4500, "name": "Braise" }] },
+    { "text": "Let the dough rise for 1½ hours.", "expected": [{ "match": "1½ hours", "seconds": 5400, "name": "Let dough rise" }] },
+    { "text": "Die Butter 30 Sek schmelzen.", "expected": [{ "match": "30 Sek", "seconds": 30, "name": "Butter schmelzen" }] },
+    { "text": "Den Teig 2 Std. gehen lassen.", "expected": [{ "match": "2 Std.", "seconds": 7200, "name": "Teig gehen lassen" }] },
+    { "text": "Den Reis 10 Minuten kochen.", "expected": [{ "match": "10 Minuten", "seconds": 600, "name": "Reis kochen" }] },
+    { "text": "Bake at 180 °C for 30 minutes.", "expected": [{ "match": "30 minutes", "seconds": 1800, "name": "Bake" }] },
+    { "text": "Brown the onions (3–4 min), then add the garlic and fry for 30 seconds.", "expected": [
+      { "match": "3–4 min", "seconds": 240, "name": "Brown onions" },
+      { "match": "30 seconds", "seconds": 30, "name": "Fry" }
+    ] },
+    { "text": "Rest for 1,5 Stunden or overnight.", "expected": [{ "match": "1,5 Stunden", "seconds": 5400, "name": "Rest" }] },
+    { "text": "Roast 45 to 50 minutes.", "expected": [{ "match": "45 to 50 minutes", "seconds": 3000, "name": "Roast" }] },
+    { "text": "Im Ofen ca. 20 bis 25 Min. backen.", "expected": [{ "match": "20 bis 25 Min.", "seconds": 1500, "name": "Ofen backen" }] },
+    { "text": "Marinate for half an hour.", "expected": [{ "match": "half an hour", "seconds": 1800, "name": "Marinate" }] },
+    { "text": "Eine halbe Stunde ziehen lassen.", "expected": [{ "match": "Eine halbe Stunde", "seconds": 1800, "name": "Ziehen lassen" }] },
+    { "text": "Give it a 10-minute rest.", "expected": [{ "match": "10-minute", "seconds": 600, "name": "Give rest" }] },
+    { "text": "1 Stunde und 30 Minuten schmoren.", "expected": [{ "match": "1 Stunde und 30 Minuten", "seconds": 5400, "name": "Schmoren" }] },
+    { "text": "Boil for 2 h.", "expected": [{ "match": "2 h", "seconds": 7200, "name": "Boil" }] },
+    { "text": "Simmer 20min.", "expected": [{ "match": "20min.", "seconds": 1200, "name": "Simmer" }] },
+    { "text": "Add 2 tbsp oil and 200 g flour.", "expected": [] },
+    { "text": "Heat the oven to 200 °C.", "expected": [] },
+    { "text": "Use 2 handfuls of spinach, then serve.", "expected": [] },
+    { "text": "Mix in the minced meat.", "expected": [] },
+    { "text": "Cook 0 minutes.", "expected": [] }
+  ]
+}
