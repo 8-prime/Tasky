@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.collectAsState
@@ -165,8 +166,9 @@ class MealScreenshotsTest {
         timers.pause(timers.start("Brown beef", 480, null))
         val vm = CookingViewModel(repo, timers, lasagne, null, servings = 6)
         compose.setContent { TaskyTheme { CookingScreen(vm, onClose = {}) } }
-        compose.waitUntil(15_000) { compose.onAllNodes(hasText("Start cooking")).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(15_000) { vm.state.value.steps.isNotEmpty() }
+        // The button is enabled once the steps have loaded. Wait on the UI, not on vm.state: Robolectric runs the
+        // test on the main thread, and only tree queries let the queued Room emission through to the ViewModel.
+        compose.waitUntil(15_000) { compose.onAllNodes(hasText("Start cooking") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Start cooking")).performClick()
         compose.onNode(hasText("Next")).performClick()
         shoot("android-cooking-step", "Step 2 of 5")
