@@ -376,13 +376,13 @@ fun MealEditScreen(vm: MealEditViewModel, onClose: () -> Unit) {
 }
 
 @Composable
-private fun EditorLabel(text: Int) {
+internal fun EditorLabel(text: Int) {
     Text(stringResource(text), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
 }
 
 /** A text field that turns what's typed into a chip on Enter (or the add button). */
 @Composable
-private fun ChipInput(label: Int, suggestions: List<String> = emptyList(), onAdd: (String) -> Unit) {
+internal fun ChipInput(label: Int, suggestions: List<String> = emptyList(), onAdd: (String) -> Unit) {
     var text by rememberSaveable(label) { mutableStateOf("") }
     fun add() {
         Recipe.cleanList(text.split(',')).forEach(onAdd)
@@ -407,7 +407,7 @@ private fun ChipInput(label: Int, suggestions: List<String> = emptyList(), onAdd
 }
 
 @Composable
-private fun StepEditor(
+internal fun StepEditor(
     index: Int,
     count: Int,
     step: RecipeStep,

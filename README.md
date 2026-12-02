@@ -40,6 +40,7 @@ Without `--features web` the server works the same for the apps, and `/` only sa
 | `--setup-token` / `TASKY_SETUP_TOKEN` | random | Fixed, reusable household-creation token. If unset, a single-use token is logged at startup and after each use |
 | `--invite-ttl-hours` / `TASKY_INVITE_TTL_HOURS` | `48` | Invite code lifetime |
 | `--contact` / `TASKY_CONTACT` | – | How to reach the operator (e.g. an email), shown on `/privacy` and `/delete-account` |
+| `--recipe-import-allow-private` / `TASKY_RECIPE_IMPORT_ALLOW_PRIVATE` | `false` | Let recipe import fetch pages on local and private addresses (e.g. a recipe server on your LAN). Off by default, so members can't make the server reach into its own network |
 | `RUST_LOG` | `info` | Log filter |
 
 On startup the server logs:

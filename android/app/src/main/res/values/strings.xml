@@ -353,6 +353,40 @@
         <item quantity="one">%1$d change hasn’t reached the server yet and will be lost.</item>
         <item quantity="other">%1$d changes haven’t reached the server yet and will be lost.</item>
     </plurals>
+    <!-- Recipe import -->
+    <string name="new_meal_import">Import from URL</string>
+    <string name="new_meal_import_help">Read a recipe from a web page</string>
+    <string name="new_meal_write">Write my own</string>
+    <string name="new_meal_write_help">Start with an empty recipe</string>
+    <string name="import_title">Import recipe</string>
+    <string name="import_help">Paste the link of a recipe page. Nothing is saved until you have checked it.</string>
+    <string name="import_url">Recipe link</string>
+    <string name="import_action">Read recipe</string>
+    <string name="import_loading">Reading the page…</string>
+    <string name="import_error_invalid_url">That doesn’t look like a web link. It should start with https://</string>
+    <string name="import_error_blocked_address">This address can’t be read: it points to a private or local network.</string>
+    <string name="import_error_fetch_failed">The page couldn’t be loaded. Check the link, or try again later.</string>
+    <string name="import_error_too_large">This page is too large to read.</string>
+    <string name="import_error_not_html">This link isn’t a web page (maybe a PDF or an image).</string>
+    <string name="import_error_offline">Couldn’t reach your Tasky server. Check your connection and try again.</string>
+    <string name="import_error_unsupported">Your Tasky server can’t import recipes yet. Ask whoever runs it to update.</string>
+    <string name="import_error_other">Something went wrong while reading the recipe. Try again.</string>
+    <string name="import_duplicate_title">Already in your meals</string>
+    <string name="import_duplicate_text">“%1$s” already links to this recipe.</string>
+    <string name="import_open_existing">Open existing</string>
+    <string name="import_anyway">Import anyway</string>
+    <string name="import_review_title">Check recipe</string>
+    <string name="import_no_recipe">No recipe data was found on this page. The name, photo and link are filled in; add the ingredients and steps yourself after saving.</string>
+    <string name="import_no_ingredients">No ingredients.</string>
+    <string name="import_source">From %1$s</string>
+    <string name="import_line_unparsed">Couldn’t read this line. Check amount, unit and name.</string>
+    <string name="import_remove_line">Remove ingredient</string>
+    <string name="import_note">Note: %1$s</string>
+    <string name="import_match_existing">Uses your item “%1$s”</string>
+    <string name="import_match_new">New item · %1$s</string>
+    <string name="share_only_links">Only recipe links can be shared to Tasky for now.</string>
+    <string name="share_sign_in_first">Sign in first. The recipe opens afterwards.</string>
+
     <!-- Cooking mode -->
     <string name="cook_close">Close cooking mode</string>
     <string name="cook_overview">All steps</string>

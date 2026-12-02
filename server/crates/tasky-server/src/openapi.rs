@@ -10,7 +10,7 @@ use utoipa::{
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
 };
 
-use crate::{live, rest, routes};
+use crate::{live, recipe_import, rest, routes};
 
 const DESCRIPTION: &str = "\
 Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.
@@ -24,6 +24,9 @@ change anything (`403 read_only_token`).
 **REST API:** `/api/v1/households/{household_id}/meals`, `/items`, `/categories`, `/lists` and \
 `/plan` are plain JSON views of the household data for scripts and LLM tools. Writes become \
 normal synced changes, so the app shows them at once. Get the household ID from `GET /api/v1/me`.
+
+**Recipe import:** `POST /api/v1/recipes/parse {\"url\": …}` reads a recipe page into a draft \
+without saving anything; save it with `POST /api/v1/households/{household_id}/meals`.
 
 **Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token, \
 and requests to the REST API, don't need it (a missing header counts as the current version). Every response carries \
@@ -69,6 +72,7 @@ and requests to the REST API, don't need it (a missing header counts as the curr
         rest::plan::list,
         rest::plan::create,
         rest::plan::delete,
+        recipe_import::parse,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -82,6 +86,7 @@ and requests to the REST API, don't need it (a missing header counts as the curr
         (name = "items", description = "REST API for scripts and LLM tools: item catalog and categories"),
         (name = "lists", description = "REST API for scripts and LLM tools: lists"),
         (name = "plan", description = "REST API for scripts and LLM tools: meal plan"),
+        (name = "recipes", description = "Reading recipes from web pages (drafts, nothing is saved)"),
     )
 )]
 struct ApiDoc;

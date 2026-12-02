@@ -22,14 +22,21 @@ impl TestServer {
     }
 
     pub async fn start_with_token(setup_token: Option<String>) -> Self {
+        Self::start_with(|c| c.setup_token = setup_token).await
+    }
+
+    /// Starts a server with test defaults, adjusted by `configure`.
+    pub async fn start_with(configure: impl FnOnce(&mut Config)) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let config = Config {
+        let mut config = Config {
             bind: "127.0.0.1:0".parse().unwrap(),
             database: dir.path().join("tasky.db").to_string_lossy().into_owned(),
-            setup_token,
+            setup_token: None,
             invite_ttl_hours: 48,
             contact: Some("admin@example.com".into()),
+            recipe_import_allow_private: false,
         };
+        configure(&mut config);
         let (app, state, shutdown) = tasky_server::build(config).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

@@ -1,5 +1,9 @@
 package dev.tasky.android.ui
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import dev.tasky.android.ui.meals.RecipeImportViewModel
+import dev.tasky.android.ui.meals.RecipeImportScreen
+import dev.tasky.android.ui.meals.NewMeal
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -79,6 +83,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class MealEditRoute(val mealId: String? = null)
 /** A meal's page; from the planner with the entry, so it starts at the planned servings. */
 @Serializable data class MealRoute(val mealId: String, val planEntryId: String? = null)
+/** Import from URL; [url] comes from a shared link, which is read right away ([autoStart]). */
+@Serializable data class RecipeImportRoute(val url: String? = null, val autoStart: Boolean = false)
 /** Cooking mode for a meal at the servings chosen on its page. */
 @Serializable data class CookRoute(val mealId: String, val planEntryId: String? = null, val servings: Int = 0)
 @Serializable object StoresRoute
@@ -95,7 +101,7 @@ private val tabs = listOf(
 )
 
 @Composable
-fun MainScaffold(container: AppContainer) {
+fun MainScaffold(container: AppContainer, sharedUrl: MutableStateFlow<String?> = MutableStateFlow(null)) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
@@ -122,6 +128,15 @@ fun MainScaffold(container: AppContainer) {
                 // Not in this effect: a newer offer must not cancel an undo that has started.
                 container.scope.launch { container.undo.undo(offer) }
             }
+        }
+    }
+
+    // A recipe link shared to the app (cold start or while running): import it.
+    val shared by sharedUrl.collectAsState()
+    LaunchedEffect(shared) {
+        shared?.let {
+            sharedUrl.value = null
+            nav.navigate(RecipeImportRoute(it, autoStart = true))
         }
     }
 
@@ -182,8 +197,22 @@ fun MainScaffold(container: AppContainer) {
                 MealsScreen(
                     viewModel { MealsViewModel(container.repository) },
                     onOpen = { id -> nav.navigate(MealRoute(id)) },
-                    // Later: a choice between typing a recipe and importing one from a URL.
-                    onNewMeal = { nav.navigate(MealEditRoute(null)) },
+                    onNewMeal = { kind ->
+                        when (kind) {
+                            NewMeal.Import -> nav.navigate(RecipeImportRoute())
+                            NewMeal.Write -> nav.navigate(MealEditRoute(null))
+                        }
+                    },
+                )
+            }
+            composable<RecipeImportRoute> { entry ->
+                val route = entry.toRoute<RecipeImportRoute>()
+                RecipeImportScreen(
+                    viewModel { RecipeImportViewModel(container.repository, container::sessionApi, route.url, route.autoStart) },
+                    onClose = { nav.popBackStack() },
+                    onOpenMeal = { id ->
+                        nav.navigate(MealRoute(id)) { popUpTo<RecipeImportRoute> { inclusive = true } }
+                    },
                 )
             }
             composable<MealRoute> { entry ->
