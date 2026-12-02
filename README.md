@@ -9,7 +9,7 @@ Weekly meal planning, shared shopping lists and a shared expense book for a hous
 - The list sorts itself into categories (automatically from the item name, or picked by hand) and follows the layout of the store you're in.
 - Several people can edit the list at once without losing anything: entities are identified by ID and merged field by field, never by position.
 
-Docs: [architecture & decisions](docs/ARCHITECTURE.md) · [API & sync protocol](docs/API.md) · [Google Play publishing](docs/PLAY_STORE.md)
+Docs: [architecture & decisions](docs/ARCHITECTURE.md) · [API & sync protocol](docs/API.md) · [Releases & branches](docs/RELEASING.md) · [Google Play publishing](docs/PLAY_STORE.md)
 
 ## Run the server
 
@@ -20,7 +20,7 @@ docker compose up -d
 docker compose logs tasky | grep "creation token"
 ```
 
-Images are published to `ghcr.io/8-prime/tasky` from `main` by CI.
+Images are published to `ghcr.io/8-prime/tasky` by CI: `:latest` and `:X.Y.Z` for releases, `:edge` from `develop`.
 
 ### Binary
 

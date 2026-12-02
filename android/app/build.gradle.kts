@@ -11,6 +11,24 @@ plugins {
 val taskyServerUrl: String = providers.gradleProperty("taskyServerUrl").getOrElse("https://tasky.8-prime.dev")
 
 /**
+ * versionName comes from the repo's `VERSION` file (see docs/RELEASING.md). versionCode is the number of
+ * commits on HEAD: it grows with every merge, so Play and sideloaded installs always accept the newer build
+ * (the hand-made 0.3.1 was 8). Needs the full history: CI release builds check out with fetch-depth: 0.
+ * Both can be overridden with -PtaskyVersionName / -PtaskyVersionCode.
+ */
+val taskyVersionName: String = providers.gradleProperty("taskyVersionName")
+    .orElse(providers.fileContents(rootProject.layout.projectDirectory.file("../VERSION")).asText.map(String::trim))
+    .get()
+val taskyVersionCode: Int = providers.gradleProperty("taskyVersionCode").map(String::toInt)
+    .orElse(
+        providers.exec {
+            commandLine("git", "rev-list", "--count", "HEAD")
+            isIgnoreExitValue = true // not a git checkout (e.g. a source tarball): fall back to 1
+        }.standardOutput.asText.map { it.trim().toIntOrNull() ?: 1 },
+    )
+    .get()
+
+/**
  * Release signing is read from a properties file outside the repo (never committed):
  * `~/.config/tasky-android/keystore.properties` (or `-PtaskyKeystoreProperties=<path>`) with
  * `storeFile`, `storePassword`, `keyAlias`, `keyPassword`. Without it, release APKs are unsigned.
@@ -33,10 +51,8 @@ android {
         applicationId = "dev.eightprime.tasky"
         minSdk = 26
         targetSdk = 37
-        // CI passes -PtaskyVersionCode / -PtaskyVersionName (see .github/workflows/android.yml);
-        // every upload to Google Play needs a higher versionCode than the last one.
-        versionCode = providers.gradleProperty("taskyVersionCode").map(String::toInt).getOrElse(5)
-        versionName = providers.gradleProperty("taskyVersionName").getOrElse("0.3.0")
+        versionCode = taskyVersionCode
+        versionName = taskyVersionName
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$taskyServerUrl\"")
     }
 

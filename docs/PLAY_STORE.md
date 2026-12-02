@@ -5,11 +5,13 @@ How Tasky gets from a commit to Google Play, and the one-time setup behind it.
 | Trigger | What CI does ([`.github/workflows/android.yml`](../.github/workflows/android.yml)) |
 |---|---|
 | Pull request | Lint, unit tests, debug build |
-| Push to `main` (Android changes) | The same, then a signed AAB to the **internal testing** track. Testers' phones update through Play within minutes |
-| Tag `android-v1.2.3` | Signed AAB to **closed testing** (`alpha`) as version `1.2.3`, plus a GitHub Release with a signed APK (Obtainium) |
+| Push to `develop` (Android changes) | The same, then a signed AAB to the **internal testing** track. Testers' phones update through Play within minutes |
+| Tag `v1.2.3` (on `main`, see [RELEASING.md](RELEASING.md)) | Signed AAB to **closed testing** (`alpha`) as version `1.2.3`, plus the signed APK (Obtainium) and AAB on the GitHub Release |
 | Actions → android → Run workflow | Build and upload to the track you pick |
 
-The `versionCode` is the workflow run number + 100, so it always grows. Production releases are promoted by hand in Play Console (Release → Production → "Promote release" from closed testing).
+Without the signing secrets below, CI skips the signed build (with a warning) and releases are built locally ([RELEASING.md](RELEASING.md#without-ci-secrets)). Without the Play service account it builds and signs but skips the upload.
+
+The `versionName` comes from the repo's [`VERSION`](../VERSION) file; the `versionCode` is the number of commits on `HEAD`, so it always grows. Production releases are promoted by hand in Play Console (Release → Production → "Promote release" from closed testing).
 
 Package name: **`dev.eightprime.tasky`**. It is fixed forever once the first bundle is uploaded.
 
@@ -21,7 +23,7 @@ Do these in order. Steps 1–3 can happen before the `play-store` branch is merg
 
 Google's API only accepts uploads for an app that already has one bundle, so the first one is manual.
 
-1. Build it locally: `cd android && ./gradlew bundleRelease` → `app/build/outputs/bundle/release/app-release.aab` (versionCode 5, signed with your key from `~/.config/tasky-android/`).
+1. Build it locally: `cd android && ./gradlew bundleRelease` → `app/build/outputs/bundle/release/app-release.aab` (signed with your key from `~/.config/tasky-android/`).
 2. Play Console → Tasky → Testing → **Internal testing** → Create new release.
 3. **App signing** (asked once, can't be changed later):
    - **Recommended: use your own key** ("Use a different key" → "Export and upload a key from Java keystore"). Download `pepk.jar` and the encryption key the page offers, then run
@@ -115,7 +117,7 @@ Reasoning: the default server is run by you, so data sent there counts as collec
 Personal developer accounts must run a closed test first. The current requirement is shown on the Play Console dashboard (at the time of writing: **12 testers opted in for 14 days in a row**).
 
 1. Testing → **Closed testing** → the default track (`alpha`) → Testers: add an email list or a Google Group with your testers.
-2. Push a tag to fill the track: `git tag android-v0.4.0 && git push origin android-v0.4.0`. The first closed release goes through Google review (usually hours to a few days).
+2. Push a tag to fill the track: a release tag (`vX.Y.Z`, see [RELEASING.md](RELEASING.md)). The first closed release goes through Google review (usually hours to a few days).
 3. Share the **opt-in link** from the Testers tab. Every tester opens it, accepts, installs Tasky from Play and keeps it installed for the 14 days. Testers who don't have a Tasky account need an invite from you (Household → Invite).
 4. Keep shipping tagged updates during the test; Google looks at engagement and whether you acted on feedback.
 5. Dashboard → **Apply for production**, answer the questionnaire. Once approved, promote the closed release to production.
