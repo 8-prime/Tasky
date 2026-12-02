@@ -45,7 +45,12 @@ impl From<serde_json::Error> for AppError {
 
 fn status_for(code: ErrorCode) -> StatusCode {
     match code {
-        ErrorCode::BadRequest | ErrorCode::Validation => StatusCode::BAD_REQUEST,
+        ErrorCode::BadRequest
+        | ErrorCode::Validation
+        | ErrorCode::InvalidUrl
+        | ErrorCode::BlockedAddress => StatusCode::BAD_REQUEST,
+        ErrorCode::FetchFailed | ErrorCode::TooLarge => StatusCode::BAD_GATEWAY,
+        ErrorCode::NotHtml => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCode::Unauthorized | ErrorCode::InvalidCredentials => StatusCode::UNAUTHORIZED,
         ErrorCode::InvalidSetupToken
         | ErrorCode::InvalidInvite

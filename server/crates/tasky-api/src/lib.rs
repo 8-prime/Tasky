@@ -114,6 +114,18 @@ pub enum ErrorCode {
     Internal,
     /// A read-only API token tried to change something (HTTP 403).
     ReadOnlyToken,
+    /// Recipe import: the URL isn't a valid `http`/`https` URL, or carries credentials (HTTP 400).
+    InvalidUrl,
+    /// Recipe import: the URL (or a redirect) points to a local, private or otherwise
+    /// non-public address, which the server refuses to fetch (HTTP 400).
+    BlockedAddress,
+    /// Recipe import: the page couldn't be fetched (DNS, connection, timeout, error status,
+    /// too many redirects) (HTTP 502).
+    FetchFailed,
+    /// Recipe import: the page is larger than the server reads (HTTP 502).
+    TooLarge,
+    /// Recipe import: the URL doesn't point to an HTML page (HTTP 422).
+    NotHtml,
 }
 
 // ───────────────────────────── Server ─────────────────────────────
@@ -1003,4 +1015,92 @@ pub enum LiveEventKind {
     Changed,
     /// Household name or members changed: refetch `GET /households/{id}`.
     HouseholdChanged,
+}
+
+// ───────────────────────────── Recipe import ─────────────────────────────
+
+/// `POST /api/v1/recipes/parse`: the page to read a recipe from.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({"url": "https://example.com/recipes/lasagne"})))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ParseRecipeRequest {
+    /// `http` or `https` URL of a recipe page.
+    pub url: String,
+}
+
+/// A recipe read from a web page, for the user to review. Nothing is saved: the client shows
+/// it, lets the user fix it and match ingredients to items, then saves a meal as usual
+/// (sync, or `POST /households/{household_id}/meals`).
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "recipe_found": true,
+    "source_url": "https://example.com/recipes/lasagne",
+    "name": "Lasagne al forno",
+    "servings": 6,
+    "prep_minutes": 45,
+    "cook_minutes": 120,
+    "image_url": "https://example.com/images/lasagne.jpg",
+    "tags": ["meal prep"],
+    "course": ["Main"],
+    "cuisine": "Italian",
+    "diets": [],
+    "difficulty": null,
+    "steps": [
+        {"text": "Brown the minced beef with the onion.", "section": "Ragù"},
+        {"text": "Layer pasta, ragù and béchamel.", "section": "Assembly"}
+    ],
+    "ingredients": [
+        {"raw": "500 g minced beef", "amount": 500.0, "unit": "g", "name": "minced beef", "note": null, "section": null},
+        {"raw": "1 onion, finely chopped", "amount": 1.0, "unit": null, "name": "onion", "note": "finely chopped", "section": null}
+    ]
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RecipeDraft {
+    /// True if the page had a schema.org `Recipe` (JSON-LD). If false, only `name`,
+    /// `image_url` and `source_url` are filled in (from the page title and preview image).
+    pub recipe_found: bool,
+    /// The page's address after redirects, or its canonical URL. Save it as the meal's `url`.
+    pub source_url: String,
+    /// Recipe name. Empty if the page has no usable title.
+    pub name: String,
+    /// Servings the ingredient amounts are for (`recipeYield`). Save as `default_servings`.
+    pub servings: Option<i32>,
+    pub prep_minutes: Option<i32>,
+    /// Cooking time. Falls back to the total time minus the prep time when the page only has
+    /// a total time.
+    pub cook_minutes: Option<i32>,
+    pub image_url: Option<String>,
+    /// From `keywords`: trimmed, deduplicated, at most 10.
+    pub tags: Vec<String>,
+    pub course: Vec<String>,
+    pub cuisine: Option<String>,
+    pub diets: Vec<Diet>,
+    /// Not part of schema.org, so always null for now.
+    pub difficulty: Option<RecipeDifficulty>,
+    pub steps: Vec<RecipeStep>,
+    pub ingredients: Vec<IngredientDraft>,
+}
+
+/// One ingredient line of an imported recipe, split into amount, unit and name. Matching the
+/// name to an item of the household is left to the client.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct IngredientDraft {
+    /// The line as written on the page (HTML removed, spaces collapsed).
+    pub raw: String,
+    /// For a range (`2-3`), the upper bound.
+    pub amount: Option<f64>,
+    /// A recommended unit code (`g`, `kg`, `ml`, `l`, `tsp`, `tbsp`, `pcs`) where the page's
+    /// unit maps to one, otherwise a short English unit (`cup`, `pinch`, `can`, `clove`…).
+    /// Null when the line has no unit (e.g. "2 eggs").
+    pub unit: Option<String>,
+    /// What to buy, e.g. "onion". The whole line if it couldn't be split.
+    pub name: String,
+    /// Text after a comma or in parentheses, e.g. "finely chopped".
+    pub note: Option<String>,
+    /// Ingredient group from a heading line like "For the sauce:".
+    pub section: Option<String>,
 }

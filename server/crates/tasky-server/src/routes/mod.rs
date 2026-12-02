@@ -13,7 +13,7 @@ use axum::{
 };
 use tasky_api::{API_VERSION, MIN_CLIENT_API_VERSION, ServerInfo};
 
-use crate::{AppState, live, rest, util::now_ms, version, web};
+use crate::{AppState, live, recipe_import, rest, util::now_ms, version, web};
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
@@ -40,6 +40,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/households/{household_id}/sync", post(sync::sync))
         .route("/households/{household_id}/live", get(live::live))
+        .route("/recipes/parse", post(recipe_import::parse))
         // REST API for scripts and LLM tools (see rest/mod.rs).
         .route(
             "/households/{household_id}/meals",

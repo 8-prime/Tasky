@@ -11,6 +11,7 @@ pub mod hlc;
 pub mod invite;
 pub mod live;
 pub mod openapi;
+pub mod recipe_import;
 pub mod rest;
 pub mod routes;
 pub mod setup_token;

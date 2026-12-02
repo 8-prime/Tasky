@@ -26,4 +26,14 @@ pub struct Config {
     /// `/privacy` and `/delete-account` pages.
     #[arg(long, env = "TASKY_CONTACT")]
     pub contact: Option<String>,
+
+    /// Let recipe import fetch pages on loopback, private and other non-public addresses.
+    /// Off by default: members could otherwise make the server reach into its own network.
+    /// Only for tests or a self-hoster who imports from a recipe server on their LAN.
+    #[arg(
+        long,
+        env = "TASKY_RECIPE_IMPORT_ALLOW_PRIVATE",
+        default_value_t = false
+    )]
+    pub recipe_import_allow_private: bool,
 }

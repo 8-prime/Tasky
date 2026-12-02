@@ -27,6 +27,9 @@ A machine-readable OpenAPI 3.1 spec is served at `GET /api/v1/openapi.json` (cop
 | 403 | `read_only_token` | A read-only API token tried to change something |
 | 404 | `not_found` | Includes households you're not a member of |
 | 409 | `username_taken` | |
+| 400 | `invalid_url`, `blocked_address` | [Recipe import](#importing-recipes): not an `http(s)` URL, or a local/private address |
+| 422 | `not_html` | Recipe import: the URL isn't a web page |
+| 502 | `fetch_failed`, `too_large` | Recipe import: the page couldn't be loaded, or is over 3 MB |
 | 426 | `client_outdated` | The app's API version is older than the server accepts: the app must be updated |
 | 500 | `internal` | |
 
@@ -86,6 +89,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | `POST /households/{hid}/sync` | member | `SyncRequest` → `SyncResponse` |
 | `GET /households/{hid}/live` | member | WebSocket upgrade, streams `LiveEvent` |
 | `/households/{hid}/meals`, `/items`, `/categories`, `/lists`, `/plan` | member | [REST API for scripts and LLMs](#rest-api-for-scripts-and-llms) |
+| `POST /recipes/parse` | ✓ | `ParseRecipeRequest` → `RecipeDraft` (see [Importing recipes](#importing-recipes); nothing is saved) |
 
 Every member can edit everything in their household. There are no per-entity permissions.
 "device" means a signed-in app session: API tokens get `403 forbidden` there, and on `PATCH /me`,
@@ -374,6 +378,68 @@ curl -s $API/households/$HH/meals -H "$AUTH" -H 'Content-Type: application/json'
 
 Every recipe field is optional: a meal can start as just a name and gain steps later with
 `PATCH /meals/{id}` (e.g. `{"steps": [...], "cook_minutes": 40}`). Steps without a `section` belong to no heading.
+
+## Importing recipes
+
+`POST /recipes/parse {"url": "https://…"}` reads a recipe page and returns a `RecipeDraft`. **Nothing is saved.**
+The client shows the draft for review, lets the user match ingredient names to items of the household (matching
+is the client's job), and then saves the meal as usual: through sync, or with `POST /households/{hid}/meals`.
+Any token works, read-only API tokens included; apps send the version header as everywhere.
+
+The server reads the page's schema.org `Recipe` (`<script type="application/ld+json">`, also inside `@graph`
+or arrays):
+
+| Draft field | From | Notes |
+|---|---|---|
+| `recipe_found` | | `false` if the page has no `Recipe`: then only `name` (from `og:title` or `<title>`), `image_url` (`og:image`) and `source_url` are set |
+| `source_url` | final URL | after redirects; the page's `<link rel="canonical">` if it has one |
+| `name` | `name` | |
+| `servings` | `recipeYield` | first number: `"4 servings"`, `["4", "4 portions"]`, `"Serves 4-6"` → 4 |
+| `prep_minutes`, `cook_minutes` | `prepTime`, `cookTime` | ISO 8601 (`PT1H15M` → 75). Without `cookTime`, `cook_minutes` is `totalTime` minus `prepTime` (or `totalTime` when there's no prep time) |
+| `image_url` | `image` | first usable one: a URL, an array, or an `ImageObject` |
+| `tags` | `keywords` | trimmed, deduplicated, without the recipe's name, course and cuisine; at most 10 |
+| `course`, `cuisine` | `recipeCategory`, `recipeCuisine` | cuisine: the first one |
+| `diets` | `suitableForDiet` | `VegetarianDiet`, `VeganDiet`, `GlutenFreeDiet` (others are ignored) |
+| `difficulty` | | always `null` (not in schema.org) |
+| `steps` | `recipeInstructions` | text, string arrays, `HowToStep`, `HowToSection` (its `name` becomes the steps' `section`); HTML removed, numbering like `1.` dropped |
+| `ingredients` | `recipeIngredient` | each line split (below); a line like `For the sauce:` sets the `section` of the lines after it |
+
+**Ingredient lines** become `{raw, amount, unit, name, note, section}`:
+
+- `amount`: whole numbers, decimals with `.` or `,` (a comma is always a decimal mark), `1/2`, `1 1/2`, `½`,
+  `1½`. For a range (`2-3`, `2 to 3`, `2 bis 3`) the **upper** bound, so the shopping list has enough.
+- `unit`: one of the [recommended codes](#recommended-unit-codes) where it maps (`EL`/`Esslöffel`/`tablespoons`
+  → `tbsp`, `TL` → `tsp`, `grams`/`Gramm` → `g`, `Stück` → `pcs`; `cl`/`dl` are converted to `ml`), otherwise a
+  short English unit: `cup`, `oz`, `lb`, `pinch` (`Prise`, `Msp.`), `can` (`Dose`), `clove` (`Zehe`), `bunch`
+  (`Bund`), `pack` (`Pck.`), `slice`, `sprig`, `stick`, `jar`, `cube`, `sheet`, `dash`, `drop`, `handful`…
+  `null` when the line has none ("2 eggs"; apps count that as pieces).
+- `note`: text in parentheses and after the first comma ("1 onion, finely chopped" → `onion` + `finely
+  chopped`).
+- A line that can't be split keeps its whole text as `name`, without an amount.
+
+**Safety and limits.** Only `http`/`https` URLs without credentials. The server resolves the host itself and
+refuses loopback, private, link-local (cloud metadata), CGNAT, unique-local, multicast and other non-public
+addresses (`400 blocked_address`), for the URL and every redirect (at most 5), and connects only to the address it
+checked. 10 seconds and 3 MB per page, HTML only. Self-hosters can allow local addresses with
+`TASKY_RECIPE_IMPORT_ALLOW_PRIVATE=true`.
+
+**From a script or LLM tool:** parse, review or adjust, then create the meal.
+
+```sh
+DRAFT=$(curl -s $API/recipes/parse -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"url": "https://example.com/recipes/lasagne"}')
+echo "$DRAFT" | jq '{name, recipe_found, ingredients: [.ingredients[] | .raw]}'
+
+# Turn the draft into a NewMeal: servings → default_servings, source_url → url, ingredient name → item_name.
+echo "$DRAFT" | jq '{
+    name, url: .source_url, default_servings: (.servings // 2),
+    prep_minutes, cook_minutes, image_url, tags, course, cuisine, diets, steps,
+    ingredients: [.ingredients[] | {item_name: .name, amount, unit, note, section}]
+  }' | curl -s $API/households/$HH/meals -H "$AUTH" -H 'Content-Type: application/json' -d @-
+```
+
+An LLM can do the review step in between: fix item names to match `GET /households/{hid}/items`, drop lines
+like "salt to taste", or fill in what the page didn't have.
 
 ## Sync protocol
 
