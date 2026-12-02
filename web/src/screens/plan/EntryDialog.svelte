@@ -13,8 +13,11 @@
     week,
     onclose,
     onaddtolist,
+    mealId,
   }: {
     entry?: PlanEntryRow;
+    /** Preselected meal for a new entry. */
+    mealId?: string;
     date: string;
     slot: MealSlot;
     week: string;
@@ -24,7 +27,7 @@
 
   const OTHER = '__other__';
   const meals = $derived(app.db.meals);
-  let mealChoice = $state(entry ? (entry.meal_id && app.db.mealsById.has(entry.meal_id) ? entry.meal_id : OTHER) : (app.db.meals[0]?.id ?? OTHER));
+  let mealChoice = $state(entry ? (entry.meal_id && app.db.mealsById.has(entry.meal_id) ? entry.meal_id : OTHER) : (mealId ?? app.db.meals[0]?.id ?? OTHER));
   let freeText = $state(entry?.free_text ?? '');
   let owner = $state(entry?.owner_user_id ?? '');
   let day = $state(entry?.date ?? date);

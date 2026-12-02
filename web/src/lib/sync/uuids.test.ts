@@ -38,4 +38,9 @@ describe('Uuids', () => {
       '84983e441c3bd26ebaae4aa1f95129e5e54670f1',
     );
   });
+
+  it('makes increasing v7 ids within the same millisecond', () => {
+    const ids = Array.from({ length: 50 }, () => v7());
+    expect([...ids].sort()).toEqual(ids);
+  });
 });

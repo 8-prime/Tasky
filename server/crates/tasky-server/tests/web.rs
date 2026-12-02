@@ -16,7 +16,9 @@ async fn serves_the_web_client_without_shadowing_existing_routes() {
     assert_eq!(index.status(), StatusCode::OK);
     assert_eq!(index.headers()["content-type"], "text/html; charset=utf-8");
     assert_eq!(index.headers()["cache-control"], "no-cache");
-    assert!(index.headers().contains_key("content-security-policy"));
+    let csp = index.headers()["content-security-policy"].to_str().unwrap();
+    // Meal pictures are links to other sites.
+    assert!(csp.contains("img-src 'self' data: https: http:"), "{csp}");
     let etag = index.headers()["etag"].clone();
     let body = index.text().await.unwrap();
     assert!(body.contains("<title>Tasky</title>"));

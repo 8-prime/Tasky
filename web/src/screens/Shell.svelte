@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import TimerBar from '../lib/components/TimerBar.svelte';
   import { link, router } from '../lib/router.svelte';
   import Expenses from './Expenses.svelte';
   import Lists from './Lists.svelte';
@@ -108,6 +109,11 @@
       <Settings />
     {/if}
   </main>
+
+  {#if !(section === 'meals' && router.segments[2] === 'cook')}
+    <!-- Kitchen timers keep running outside cooking mode. -->
+    <TimerBar floating />
+  {/if}
 </div>
 
 <style>

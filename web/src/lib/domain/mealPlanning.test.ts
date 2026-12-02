@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MealSlot } from '../api/tasky-api';
 import { contributionId } from '../sync/uuids';
 import { addDays, weekDays, weekStart, weekday } from './dates';
-import { propose, servings } from './mealPlanning';
+import { propose, proposeForMeal, servings } from './mealPlanning';
 import type { ItemRow, MealIngredientRow, MealRow, PlanEntryRow } from './rows';
 
 describe('MealPlanning', () => {
@@ -63,5 +63,20 @@ describe('MealPlanning', () => {
     expect(sauce1.note).toBe('ripe');
     expect(p.find((x) => x.planEntryId === 'e2' && x.itemId === 'pasta')!.amount).toBeCloseTo(125);
     expect(p.find((x) => x.itemId === 'salt')!.amount).toBeUndefined();
+  });
+});
+
+describe('proposeForMeal', () => {
+  it('scales a meal without a plan entry', () => {
+    let n = 0;
+    const meal: MealRow = { id: 'm', name: 'Soup', default_servings: 2 };
+    const items = new Map<string, ItemRow>([['i', { id: 'i', name: 'Lentils', default_unit: 'g' }]]);
+    const ings: MealIngredientRow[] = [
+      { id: 'a', meal_id: 'm', item_id: 'i', amount: 200 },
+      { id: 'b', meal_id: 'm', item_id: 'gone', amount: 1 },
+    ];
+    const p = proposeForMeal(meal, ings, items, 3, () => `id${++n}`);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatchObject({ id: 'id1', planEntryId: '', amount: 300, unit: 'g', itemName: 'Lentils' });
   });
 });

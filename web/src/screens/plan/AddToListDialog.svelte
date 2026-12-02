@@ -4,17 +4,27 @@
   import Dialog from '../../lib/components/Dialog.svelte';
   import { listKind } from '../../lib/data';
   import { formatDay } from '../../lib/domain/dates';
-  import { propose } from '../../lib/domain/mealPlanning';
-  import type { PlanEntryRow } from '../../lib/domain/rows';
+  import { propose, proposeForMeal } from '../../lib/domain/mealPlanning';
+  import type { MealRow, PlanEntryRow } from '../../lib/domain/rows';
+  import { v7 } from '../../lib/sync/uuids';
   import { formatAmount } from '../../lib/domain/units';
   import { router } from '../../lib/router.svelte';
 
-  /** The review step: untick what you already have, then add the rest to a grocery list. */
-  let { entries, onclose }: { entries: PlanEntryRow[]; onclose: () => void } = $props();
+  /**
+   * The review step: untick what you already have, then add the rest to a grocery list. Either
+   * for plan [entries], or for one [meal] at some servings without a plan entry (meal page).
+   */
+  let {
+    entries = [],
+    meal,
+    onclose,
+  }: { entries?: PlanEntryRow[]; meal?: { row: MealRow; servings: number }; onclose: () => void } = $props();
 
   // Computed once when opened, like the app, so ticks don't jump around while syncing.
   const db = app.db;
-  const proposals = propose(entries, db.mealsById, db.ingredientsByMeal, db.items, app.members.length);
+  const proposals = meal
+    ? proposeForMeal(meal.row, db.ingredientsByMeal.get(meal.row.id) ?? [], db.items, meal.servings, v7)
+    : propose(entries, db.mealsById, db.ingredientsByMeal, db.items, app.members.length);
   const existing = app.repo.existingContributions(proposals.map((p) => p.id));
   const lists = db.lists.filter((l) => listKind(l) === ListKind.Grocery);
   let listId = $state(lists[0]?.id ?? '');
@@ -25,7 +35,8 @@
     for (const p of proposals) {
       const key = `${p.planEntryId}`;
       let g = out.find((x) => x.key === key);
-      if (!g) out.push((g = { key, label: `${p.mealName} · ${formatDay(p.date)}`, items: [] }));
+      const when = meal ? `${meal.servings} ${meal.servings === 1 ? 'serving' : 'servings'}` : formatDay(p.date);
+      if (!g) out.push((g = { key, label: `${p.mealName} · ${when}`, items: [] }));
       g.items.push(p);
     }
     return out;
@@ -47,9 +58,9 @@
   }
 </script>
 
-<Dialog title={entries.length === 1 ? 'Add to list' : 'Add week to list'} {onclose} onsubmit={add} wide>
+<Dialog title={meal || entries.length === 1 ? 'Add to list' : 'Add week to list'} {onclose} onsubmit={add} wide>
   {#if proposals.length === 0}
-    <p>{entries.length === 1 ? 'This meal has no ingredients in the catalog.' : 'None of these meals have ingredients. Add them in the Meals tab.'}</p>
+    <p>{meal || entries.length === 1 ? 'This meal has no ingredients in the catalog.' : 'None of these meals have ingredients. Add them in the Meals tab.'}</p>
   {:else if lists.length === 0}
     <p>There’s no grocery list yet. Create one on the Lists page first.</p>
   {:else}

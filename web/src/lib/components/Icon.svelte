@@ -31,6 +31,12 @@
     tag: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
     swap: 'M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7',
     menu: 'M4 6h16M4 12h16M4 18h16',
+    clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+    grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+    filter: 'M4 5h16l-6 7.5V19l-4 1.5v-8z',
+    play: 'M7 4.5v15l12-7.5z',
+    image: 'M4 5h16v14H4zM4 16l4.5-4.5 3.5 3.5 2.5-2.5L20 18M15.5 9.5h.01',
+    flame: 'M12 21a6 6 0 0 0 6-6c0-4-3-6-4-10-2 2-3 4-3 6-1-1-1.5-2-1.5-3C7 10 6 12.5 6 15a6 6 0 0 0 6 6z',
   };
 
   let { name, size = 20, label }: { name: string; size?: number; label?: string } = $props();
