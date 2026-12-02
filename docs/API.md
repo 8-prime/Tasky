@@ -245,6 +245,9 @@ A **list line** is `(list_id, item_id)`. Its contributions are all `contribution
   - `plan_entry_id = entry.id`.
 
   Personal meals go on the shared list too. Let the user untick ingredients they already have before adding.
+- **Add a meal to the list without planning it** (meal catalog or meal page): the same amounts and units for the
+  chosen `servings` (`meal.default_servings` from the catalog), but `plan_entry_id = null` and fresh UUIDv7 contribution
+  IDs, so adding the meal twice adds it twice.
 - **Contribution IDs from plan entries are deterministic:**
   `uuidv5(CONTRIBUTION_NAMESPACE, "<plan_entry_id>:<meal_ingredient_id>")`, with `CONTRIBUTION_NAMESPACE = 6d1f3c2a-9b8e-4f6d-a1c3-5e7b9d2f4a10`.
   So two people adding the same entry produce the same contribution instead of doubling it.

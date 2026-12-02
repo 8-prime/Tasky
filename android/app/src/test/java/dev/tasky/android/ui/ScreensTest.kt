@@ -344,6 +344,28 @@ class ScreensTest {
     }
 
     @Test
+    fun catalogCardAddsAMealToTheListWithoutAPlanEntry() {
+        seedRecipes()
+        val list = runBlocking { repo.createList("Groceries") }
+        val vm = MealsViewModel(repo)
+        compose.setContent { TaskyTheme { MealsScreen(vm, onOpen = {}, onNewMeal = {}) } }
+        waitFor("Chicken curry")
+        vm.setQuery("curry")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Pizza")).fetchSemanticsNodes().isEmpty() }
+        compose.onNode(hasContentDescription("Add to list") and hasClickAction()).performClick()
+        waitFor("Add 2 items")
+        compose.onNode(hasText("Add 2 items") and hasClickAction()).performClick()
+        val q = db.queries()
+        waitForDb { q.activeContributions(list).first().size == 2 }
+        runBlocking {
+            // At the meal's default servings, and not tied to any plan entry.
+            val added = q.activeContributions(list).first()
+            assertEquals(setOf(400.0, 500.0), added.map { it.amount }.toSet())
+            assertEquals(listOf(null, null), added.map { it.planEntryId })
+        }
+    }
+
+    @Test
     fun mealPageScalesAndGroups() {
         val (pizza, _) = seedRecipes()
         val vm = MealPageViewModel(repo, pizza, null)

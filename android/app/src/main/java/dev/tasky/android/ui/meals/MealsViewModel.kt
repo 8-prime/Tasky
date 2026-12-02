@@ -4,25 +4,34 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tasky.android.data.TaskyRepository
 import dev.tasky.android.data.db.ItemRow
+import dev.tasky.android.data.db.ListRow
 import dev.tasky.android.data.db.MealIngredientRow
 import dev.tasky.android.data.db.MealRow
 import dev.tasky.android.domain.MealCatalog
 import dev.tasky.android.domain.MealFacets
 import dev.tasky.android.domain.MealFacts
 import dev.tasky.android.domain.MealFilter
+import dev.tasky.android.domain.MealPlanning
+import dev.tasky.android.domain.ProposedContribution
 import dev.tasky.android.domain.MealSort
 import dev.tasky.android.ui.UndoController
 import dev.tasky.android.ui.UndoMessage
+import dev.tasky.android.ui.list.DEFAULT_LIST_NAME
+import dev.tasky.android.ui.plan.ProposalRow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+
+/** What the catalog's add-to-list dialog shows for one meal. */
+data class AddToListContent(val mealName: String, val lists: List<ListRow>, val rows: List<ProposalRow>)
 
 /** A meal in the catalog grid. */
 data class MealCard(val meal: MealRow, val facts: MealFacts)
@@ -44,7 +53,7 @@ data class CatalogState(
  * The Meals tab. The filter lives here (not on disk), so it survives rotation and tab switches
  * but starts empty in a new session.
  */
-class MealsViewModel(repo: TaskyRepository, private val today: () -> LocalDate = LocalDate::now) : ViewModel() {
+class MealsViewModel(private val repo: TaskyRepository, private val today: () -> LocalDate = LocalDate::now) : ViewModel() {
     private val q = repo.queries
     private val filter = MutableStateFlow(MealFilter())
     private val sort = MutableStateFlow(MealSort.Name)
@@ -75,6 +84,22 @@ class MealsViewModel(repo: TaskyRepository, private val today: () -> LocalDate =
     fun setSort(s: MealSort) { sort.value = s }
     fun update(change: (MealFilter) -> MealFilter) = filter.update(change)
     fun clearFilters() = filter.update { it.clearedChips() }
+
+    /**
+     * The add-to-list checklist for [meal] at its default servings, straight from the catalog
+     * without a plan entry (#17). Like the meal page, the contributions get new ids. The lists are
+     * loaded here too, so the dialog can preselect the default one when it opens.
+     */
+    suspend fun addToListDialog(meal: MealRow): AddToListContent {
+        val items = q.itemsNow().associateBy { it.id }
+        val ings = q.ingredientsNow(meal.id).sortedBy { it.id }
+        val rows = MealPlanning.proposeMeal(meal, ings, items, meal.defaultServings, null).map { ProposalRow(it, false) }
+        val lists = q.lists().first().filter { it.isGrocery }
+            .sortedWith(compareBy({ !it.name.equals(DEFAULT_LIST_NAME, true) }, { it.name.lowercase() }))
+        return AddToListContent(meal.name, lists, rows)
+    }
+
+    suspend fun addToList(listId: String, proposals: List<ProposedContribution>) = repo.addToList(listId, proposals)
 }
 
 data class IngredientLine(val row: MealIngredientRow, val itemName: String)

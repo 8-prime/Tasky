@@ -17,7 +17,9 @@
     type MealFilter,
     type MealSort,
   } from '../../lib/domain/mealFilter';
+  import type { MealRow } from '../../lib/domain/rows';
   import { link, router } from '../../lib/router.svelte';
+  import AddToListDialog from '../plan/AddToListDialog.svelte';
   import FilterPanel from './FilterPanel.svelte';
   import NewMealButton from './NewMealButton.svelte';
 
@@ -57,6 +59,9 @@
     setFilter({ ...filterFromQuery(new URLSearchParams()), query: filter.query, sort: filter.sort });
   }
 
+  /** The meal whose ingredients are being added to a list, straight from its card (#17). */
+  let adding = $state<MealRow>();
+
   let searchInput = $state<HTMLInputElement>();
   let drawer = $state(false);
 
@@ -66,7 +71,7 @@
       e.preventDefault();
       searchInput?.focus();
     }
-    if (e.key === 'Escape' && drawer) drawer = false;
+    if (e.key === 'Escape' && drawer && !adding) drawer = false;
   }
 </script>
 
@@ -132,7 +137,7 @@
         <ul class="grid">
           {#each shown as m (m.id)}
             {@const total = totalMinutes(m)}
-            <li>
+            <li class="cell">
               <a class="card meal" href="/meals/{m.id}" onclick={link}>
                 <div class="photo"><MealImage url={m.image_url} name={m.name} /></div>
                 <div class="body">
@@ -144,6 +149,16 @@
                   </span>
                 </div>
               </a>
+              {#if db.ingredientsByMeal.get(m.id)?.length}
+                <button
+                  class="icon-btn add-to-list"
+                  type="button"
+                  onclick={() => (adding = m)}
+                  title="Add ingredients to a grocery list ({m.default_servings} {m.default_servings === 1 ? 'serving' : 'servings'})"
+                >
+                  <Icon name="cart" size={18} label="Add {m.name} to list" />
+                </button>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -151,6 +166,10 @@
     </section>
   </div>
 </div>
+
+{#if adding}
+  <AddToListDialog meal={{ row: adding, servings: adding.default_servings }} onclose={() => (adding = undefined)} />
+{/if}
 
 <style>
   .wide {
@@ -220,6 +239,19 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
     gap: 1rem;
+  }
+  .cell {
+    position: relative;
+  }
+  .add-to-list {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .add-to-list:hover {
+    background: var(--primary-soft);
   }
   .meal {
     display: flex;

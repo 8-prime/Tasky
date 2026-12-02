@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
@@ -52,6 +53,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -60,6 +62,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +83,8 @@ import dev.tasky.android.ui.TaskySnackbarHost
 import dev.tasky.android.ui.components.AdjustResizeForIme
 import dev.tasky.android.ui.components.ItemNameField
 import dev.tasky.android.ui.components.TaskyTopAppBar
+import dev.tasky.android.ui.plan.AddToListDialog
+import kotlinx.coroutines.launch
 import dev.tasky.api.Diet
 import dev.tasky.api.RecipeDifficulty
 
@@ -114,6 +119,9 @@ fun MealsScreen(vm: MealsViewModel, onOpen: (String) -> Unit, onNewMeal: (NewMea
     val s by vm.state.collectAsState()
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
+    // The add-to-list checklist for one meal, opened from its card (#17).
+    var adding by remember { mutableStateOf<AddToListContent?>(null) }
+    val scope = rememberCoroutineScope()
     Scaffold(
         topBar = {
             TaskyTopAppBar(
@@ -173,7 +181,13 @@ fun MealsScreen(vm: MealsViewModel, onOpen: (String) -> Unit, onNewMeal: (NewMea
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(cards.orEmpty(), key = { it.meal.id }) { card -> MealCardView(card) { onOpen(card.meal.id) } }
+                    items(cards.orEmpty(), key = { it.meal.id }) { card ->
+                        MealCardView(
+                            card,
+                            onClick = { onOpen(card.meal.id) },
+                            onAddToList = { scope.launch { adding = vm.addToListDialog(card.meal) } },
+                        )
+                    }
                 }
             }
         }
@@ -184,6 +198,17 @@ fun MealsScreen(vm: MealsViewModel, onOpen: (String) -> Unit, onNewMeal: (NewMea
         ModalBottomSheet(onDismissRequest = { filtersOpen = false }, sheetState = sheet) {
             FilterSheet(s, vm, onDone = { filtersOpen = false })
         }
+    }
+
+    adding?.let { d ->
+        AddToListDialog(
+            title = d.mealName,
+            lists = d.lists,
+            rows = d.rows,
+            headerPerMeal = false,
+            onAdd = vm::addToList,
+            onDismiss = { adding = null },
+        )
     }
 }
 
@@ -274,10 +299,18 @@ private fun cookedLabel(c: CookedFilter): String = when (c) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MealCardView(card: MealCard, onClick: () -> Unit) {
+private fun MealCardView(card: MealCard, onClick: () -> Unit, onAddToList: () -> Unit) {
     val f = card.facts
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        MealImage(card.meal.imageUrl, card.meal.name, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+        Box {
+            MealImage(card.meal.imageUrl, card.meal.name, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+            // Only meals with ingredients have anything to put on a list.
+            if (f.ingredientItemIds.isNotEmpty()) {
+                FilledTonalIconButton(onClick = onAddToList, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                    Icon(Icons.Filled.AddShoppingCart, stringResource(R.string.plan_add_to_list))
+                }
+            }
+        }
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(card.meal.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val details = listOfNotNull(f.totalMinutes?.let { minutesLabel(it) }, f.difficulty?.let { difficultyLabel(it) })
