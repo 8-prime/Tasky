@@ -1,0 +1,67 @@
+{
+  "_semantics": [
+    "Long recipe steps are split into sub-steps for display in cooking mode only; stored steps never change.",
+    "Sentences: a sentence ends at `.`, `!`, `?` or `…` (optionally followed by closing quotes or brackets) when whitespace and then an uppercase letter or digit (optionally after an opening quote or bracket) follow. A `.` does not end a sentence when the word before it (back to whitespace or `(`) contains a `.` (`z.B.`, `e.g.`), is only digits (`am 3. Tag`), is a single letter, or is a known abbreviation (folded, letters only): ca zb bzw evtl ggf usw etc eg ie vs approx min mins sek sec std hr hrs tbsp tsp el tl msp pkg pck gr nr no dr st mr mrs ms max mind geh gestr u o inkl incl oz lb lbs fl pt qt deg.",
+    "A step (trimmed) stays whole when it has fewer than two sentences, or when it is at most 300 characters long unless it has 3 or more sentences and is longer than 160 characters.",
+    "Otherwise sentences (trimmed) are packed in order: a new sub-step starts when the current one already has two sentences, or when adding the sentence would make it longer than 300 characters (length counted as the sentences plus one space each). Sentences in a sub-step are joined with one space.",
+    "`expected` is the list of sub-steps."
+  ],
+  "cases": [
+    {
+      "name": "short step stays whole",
+      "text": "Chop the onion. Fry it.",
+      "expected": ["Chop the onion. Fry it."]
+    },
+    {
+      "name": "three short sentences, short text stays whole",
+      "text": "Salt. Pepper. Stir well.",
+      "expected": ["Salt. Pepper. Stir well."]
+    },
+    {
+      "name": "long step with four sentences",
+      "text": "Heat the olive oil in a large pan over medium heat until it shimmers. Add the onions and a pinch of salt and fry them until soft and golden. Stir in the garlic and cook for another minute, stirring all the time. Pour in the tomatoes, bring to a boil and then let it simmer gently for 20 minutes.",
+      "expected": [
+        "Heat the olive oil in a large pan over medium heat until it shimmers. Add the onions and a pinch of salt and fry them until soft and golden.",
+        "Stir in the garlic and cook for another minute, stirring all the time. Pour in the tomatoes, bring to a boil and then let it simmer gently for 20 minutes."
+      ]
+    },
+    {
+      "name": "abbreviations and decimals do not split",
+      "text": "Gib ca. 2.5 EL Öl in die Pfanne, z.B. Rapsöl, und erhitze es bei mittlerer Hitze ca. 2 Min. lang. Füge dann die Zwiebeln hinzu, e.g. rote oder weiße Zwiebeln, und brate sie an. Am 3. Tag ist der Teig fertig und kann verwendet werden, aber nicht früher als nach 48 Stunden.",
+      "expected": [
+        "Gib ca. 2.5 EL Öl in die Pfanne, z.B. Rapsöl, und erhitze es bei mittlerer Hitze ca. 2 Min. lang. Füge dann die Zwiebeln hinzu, e.g. rote oder weiße Zwiebeln, und brate sie an.",
+        "Am 3. Tag ist der Teig fertig und kann verwendet werden, aber nicht früher als nach 48 Stunden."
+      ]
+    },
+    {
+      "name": "lowercase after a period does not split",
+      "text": "Cook the rice in plenty of salted water for about twelve minutes, then drain it well. stir in the butter and the parmesan, season with pepper and keep warm until everything else is ready, covered with a lid so it does not dry out on the stove. Serve.",
+      "expected": [
+        "Cook the rice in plenty of salted water for about twelve minutes, then drain it well. stir in the butter and the parmesan, season with pepper and keep warm until everything else is ready, covered with a lid so it does not dry out on the stove. Serve."
+      ]
+    },
+    {
+      "name": "one very long sentence stays whole",
+      "text": "Combine the flour, the sugar, the baking powder, the salt, the cinnamon, the nutmeg, the cloves and the ground ginger in a large bowl and whisk everything together thoroughly so that the spices are evenly distributed throughout the dry ingredients and there are no lumps left anywhere in the mixture at all, which takes about a minute.",
+      "expected": [
+        "Combine the flour, the sugar, the baking powder, the salt, the cinnamon, the nutmeg, the cloves and the ground ginger in a large bowl and whisk everything together thoroughly so that the spices are evenly distributed throughout the dry ingredients and there are no lumps left anywhere in the mixture at all, which takes about a minute."
+      ]
+    },
+    {
+      "name": "exclamation and question marks",
+      "text": "Taste the sauce now and adjust the seasoning with salt, pepper and a little lemon juice! Is it too thick? Add a splash of the pasta water and stir until it coats the back of a spoon. Toss the pasta in the sauce and serve at once.",
+      "expected": [
+        "Taste the sauce now and adjust the seasoning with salt, pepper and a little lemon juice! Is it too thick?",
+        "Add a splash of the pasta water and stir until it coats the back of a spoon. Toss the pasta in the sauce and serve at once."
+      ]
+    },
+    {
+      "name": "a long sentence starts its own sub-step",
+      "text": "Preheat the oven. Meanwhile combine the flour, the sugar, the baking powder, the salt, the cinnamon, the nutmeg, the cloves and the ground ginger in a large bowl and whisk everything together thoroughly so that the spices are evenly distributed throughout the dry ingredients and there are no lumps left.",
+      "expected": [
+        "Preheat the oven.",
+        "Meanwhile combine the flour, the sugar, the baking powder, the salt, the cinnamon, the nutmeg, the cloves and the ground ginger in a large bowl and whisk everything together thoroughly so that the spices are evenly distributed throughout the dry ingredients and there are no lumps left."
+      ]
+    }
+  ]
+}

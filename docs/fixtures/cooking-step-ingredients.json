@@ -1,0 +1,95 @@
+{
+  "_semantics": [
+    "Which ingredients a recipe step mentions, shown under the step in cooking mode. `expected` lists ingredient ids in order of first mention in the text (ties in ingredient order).",
+    "Words: text lower-cased, ß → ss, diacritics dropped, split at everything that is not a letter or digit. An ingredient's name is used without parentheses and without anything after a comma (`Tomatoes (canned)` → `tomatoes`, `Onion, red` → `onion`).",
+    "A name matches a run of whole words in the text, word by word. Two words are the same when they are equal or share a singular guess: English -s, -es, -ies→-y; German -n, -en, -e, -s; the stem after removing a suffix keeps at least three letters, except -er (two: Ei/Eier).",
+    "Longest name first (more words, then more letters). Words matched by a name are used up, so `olive oil` takes those words before `oil` is looked for; `oil` still matches another, free `oil`.",
+    "Ingredients with the same name (after the steps above) match together. If some of them are in the step's section (compared folded like meal-filter.json), only those count."
+  ],
+  "cases": [
+    {
+      "name": "longest name wins",
+      "text": "Heat the olive oil and fry the onions.",
+      "section": null,
+      "ingredients": [{ "id": "oil", "name": "Oil" }, { "id": "olive", "name": "Olive oil" }, { "id": "onion", "name": "Onion" }],
+      "expected": ["olive", "onion"]
+    },
+    {
+      "name": "a free word still matches the shorter name",
+      "text": "Brush with olive oil, then drizzle the remaining oil.",
+      "section": null,
+      "ingredients": [{ "id": "oil", "name": "Oil" }, { "id": "olive", "name": "Olive oil" }],
+      "expected": ["olive", "oil"]
+    },
+    {
+      "name": "German plurals and umlauts",
+      "text": "Die Zwiebeln und Möhren würfeln, dann die Äpfel und 2 Eier dazugeben.",
+      "section": null,
+      "ingredients": [{ "id": "z", "name": "Zwiebel" }, { "id": "m", "name": "Möhre" }, { "id": "a", "name": "Apfel" }, { "id": "e", "name": "Ei" }],
+      "expected": ["z", "m", "a", "e"]
+    },
+    {
+      "name": "English plurals",
+      "text": "Halve the tomatoes and the cherries, add the peppers.",
+      "section": null,
+      "ingredients": [{ "id": "p", "name": "Bell pepper" }, { "id": "c", "name": "Cherry" }, { "id": "t", "name": "Tomato" }, { "id": "pp", "name": "Pepper" }],
+      "expected": ["t", "c", "pp"]
+    },
+    {
+      "name": "accents and case",
+      "text": "Fold in the CREME FRAICHE.",
+      "section": null,
+      "ingredients": [{ "id": "cf", "name": "Crème fraîche" }],
+      "expected": ["cf"]
+    },
+    {
+      "name": "whole words only",
+      "text": "Stir in the tomato paste and the eggplant. Add ice cubes.",
+      "section": null,
+      "ingredients": [{ "id": "egg", "name": "Egg" }, { "id": "ei", "name": "Ei" }, { "id": "tom", "name": "Tomatoes" }, { "id": "paste", "name": "Tomato paste" }],
+      "expected": ["paste"]
+    },
+    {
+      "name": "Eis is not Ei",
+      "text": "Mit Eis servieren.",
+      "section": null,
+      "ingredients": [{ "id": "ei", "name": "Ei" }],
+      "expected": []
+    },
+    {
+      "name": "name core without parentheses and after a comma",
+      "text": "Add the tomatoes and the red onion.",
+      "section": null,
+      "ingredients": [{ "id": "t", "name": "Tomatoes (canned)" }, { "id": "o", "name": "Red onion, finely chopped" }],
+      "expected": ["t", "o"]
+    },
+    {
+      "name": "same name: the one in the step's section",
+      "text": "Melt the butter.",
+      "section": "Topping",
+      "ingredients": [{ "id": "b1", "name": "Butter", "section": "Dough" }, { "id": "b2", "name": "Butter", "section": "topping" }],
+      "expected": ["b2"]
+    },
+    {
+      "name": "same name, none in the section: all of them",
+      "text": "Melt the butter.",
+      "section": null,
+      "ingredients": [{ "id": "b1", "name": "Butter", "section": "Dough" }, { "id": "b2", "name": "Butter", "section": "Topping" }],
+      "expected": ["b1", "b2"]
+    },
+    {
+      "name": "order of first mention",
+      "text": "Season with salt, pepper and a pinch of sugar; salt again.",
+      "section": null,
+      "ingredients": [{ "id": "sugar", "name": "Sugar" }, { "id": "salt", "name": "Salt" }, { "id": "pepper", "name": "Pepper" }],
+      "expected": ["salt", "pepper", "sugar"]
+    },
+    {
+      "name": "nothing mentioned",
+      "text": "Preheat the oven.",
+      "section": null,
+      "ingredients": [{ "id": "flour", "name": "Flour" }],
+      "expected": []
+    }
+  ]
+}
