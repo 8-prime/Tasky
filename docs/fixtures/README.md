@@ -6,6 +6,9 @@ everywhere. The files here pin that behaviour down as data: **every platform mus
 | File | What | Android test | Web test |
 |---|---|---|---|
 | `meal-filter.json` | Searching, filtering and sorting the meal catalog | `android/app/src/test/java/dev/tasky/android/domain/MealFilterFixtureTest.kt` | reads the same file (vitest) |
+| `cooking-timers.json` | Cooking mode: durations in EN/DE step text (ranges → upper bound, joined units, `½`) and the timer name for each | `android/app/src/test/java/dev/tasky/android/domain/CookingFixtureTest.kt` | — (web cooking mode not built yet) |
+| `cooking-step-ingredients.json` | Cooking mode: which ingredients a step mentions (case/accent-insensitive whole words, EN/DE singular/plural, longest name first, section preference) | `CookingFixtureTest.kt` | — |
+| `cooking-step-split.json` | Cooking mode: sentence boundaries and splitting long steps for display (not on `ca.`, `z.B.`, `e.g.`, `2.5`) | `CookingFixtureTest.kt` | — |
 
 ## Rules
 

@@ -3,6 +3,12 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Cooking timers: a foreground service while a timer runs (see CookingTimerService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".TaskyApp"
@@ -37,5 +43,16 @@
                 <data android:scheme="tasky" android:host="join" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".cooking.CookingTimerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Kitchen timers started by the user in cooking mode. They count down while the phone is locked and ring when the food is ready; the service stops when no timer is running or ringing." />
+        </service>
+        <receiver
+            android:name=".cooking.TimerActionReceiver"
+            android:exported="false" />
     </application>
 </manifest>

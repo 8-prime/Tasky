@@ -386,4 +386,51 @@
     <string name="import_match_new">New item · %1$s</string>
     <string name="share_only_links">Only recipe links can be shared to Tasky for now.</string>
     <string name="share_sign_in_first">Sign in first. The recipe opens afterwards.</string>
+
+    <!-- Cooking mode -->
+    <string name="cook_close">Close cooking mode</string>
+    <string name="cook_overview">All steps</string>
+    <string name="cook_gather_title">Get everything ready</string>
+    <plurals name="cook_for_servings">
+        <item quantity="one">For %1$d serving. Tap what you have ready.</item>
+        <item quantity="other">For %1$d servings. Tap what you have ready.</item>
+    </plurals>
+    <string name="cook_start">Start cooking</string>
+    <string name="cook_step_short">Step</string>
+    <string name="cook_progress">Step %1$d of %2$d</string>
+    <string name="cook_progress_part">Step %1$d of %2$d (part %3$d of %4$d)</string>
+    <string name="cook_back">Back</string>
+    <string name="cook_next">Next</string>
+    <string name="cook_finish">Finish</string>
+    <string name="cook_current_step">Current step</string>
+    <string name="cook_step_ingredients">You need</string>
+    <string name="cook_start_timer">Start timer %1$s</string>
+    <string name="cook_done_title">Done!</string>
+    <string name="cook_done_text">Enjoy your meal.</string>
+    <string name="cook_back_to_meal">Back to the meal</string>
+    <string name="cook_last_step">Back to the last step</string>
+    <string name="cook_timer_unnamed">Timer</string>
+    <string name="cook_timer_done_title">%1$s is done</string>
+    <string name="cook_timer_done_text">The %1$s timer has finished.</string>
+    <string name="cook_timer_done_short">Done</string>
+    <string name="cook_timer_paused">Paused</string>
+    <string name="cook_timer_running">Running</string>
+    <string name="cook_timer_actions">Timer actions</string>
+    <string name="cook_timer_pause">Pause</string>
+    <string name="cook_timer_resume">Resume</string>
+    <string name="cook_timer_add_minute">+1 minute</string>
+    <string name="cook_timer_cancel">Cancel timer</string>
+    <string name="cook_timer_stop">Stop</string>
+    <plurals name="cook_timers_running">
+        <item quantity="one">%1$d timer running</item>
+        <item quantity="other">%1$d timers running</item>
+    </plurals>
+    <plurals name="cook_timers_done">
+        <item quantity="one">%1$d timer done</item>
+        <item quantity="other">%1$d timers done</item>
+    </plurals>
+    <string name="cook_channel_running">Running kitchen timers</string>
+    <string name="cook_channel_running_description">The countdown of timers started in cooking mode.</string>
+    <string name="cook_channel_done">Kitchen timer done</string>
+    <string name="cook_channel_done_description">Rings when a timer from cooking mode has finished.</string>
 </resources>

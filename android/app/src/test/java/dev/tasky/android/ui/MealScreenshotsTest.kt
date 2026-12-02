@@ -18,7 +18,12 @@ import dev.tasky.android.data.db.TaskyDatabase
 import dev.tasky.android.domain.CookedFilter
 import dev.tasky.android.sync.Hlc
 import dev.tasky.android.sync.LocalStore
+import androidx.compose.ui.test.performClick
+import dev.tasky.android.cooking.CookingTimers
+import dev.tasky.android.ui.cooking.CookingScreen
+import dev.tasky.android.ui.cooking.CookingViewModel
 import dev.tasky.android.ui.meals.MealEditScreen
+import kotlinx.coroutines.flow.first
 import dev.tasky.android.ui.meals.MealEditViewModel
 import dev.tasky.android.ui.meals.MealPageScreen
 import dev.tasky.android.ui.meals.MealPageViewModel
@@ -144,6 +149,30 @@ class MealScreenshotsTest {
         compose.setContent { TaskyTheme { MealPageScreen(vm, onBack = {}, onEdit = {}) } }
         shoot("android-meal-page", "Minced beef")
     }
+
+    @Test
+    fun cookingGather() {
+        val vm = CookingViewModel(repo, timers(), lasagne, null, servings = 6)
+        vm.toggle(runBlocking { repo.queries.ingredients(lasagne).first() }.minBy { it.id }.id)
+        compose.setContent { TaskyTheme { CookingScreen(vm, onClose = {}) } }
+        shoot("android-cooking-gather", "Minced beef")
+    }
+
+    @Test
+    fun cookingStep() {
+        val timers = timers()
+        // A paused timer: a running one would keep the test clock ticking forever.
+        timers.pause(timers.start("Brown beef", 480, null))
+        val vm = CookingViewModel(repo, timers, lasagne, null, servings = 6)
+        compose.setContent { TaskyTheme { CookingScreen(vm, onClose = {}) } }
+        compose.waitUntil(15_000) { compose.onAllNodes(hasText("Start cooking")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { vm.state.value.steps.isNotEmpty() }
+        compose.onNode(hasText("Start cooking")).performClick()
+        compose.onNode(hasText("Next")).performClick()
+        shoot("android-cooking-step", "Step 2 of 5")
+    }
+
+    private fun timers() = CookingTimers(ApplicationProvider.getApplicationContext(), clock = { 0L }, startService = {})
 
     @Test
     fun editor() {
