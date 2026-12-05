@@ -99,6 +99,14 @@ export interface CreateHouseholdRequest {
 }
 
 /**
+ * `POST /api/v1/households/{household_id}/meal-shares`: share a meal with other households
+ * on this server.
+ */
+export interface CreateMealShareRequest {
+	meal_id: string;
+}
+
+/**
  * `POST /api/v1/me/delete`: deletes the account for good. See docs/API.md for what happens
  * to the household data.
  */
@@ -165,6 +173,11 @@ export enum ErrorCode {
 	TooLarge = "too_large",
 	/** Recipe import: the URL doesn't point to an HTML page (HTTP 422). */
 	NotHtml = "not_html",
+	/**
+	 * Meal sharing: the share code is unknown or expired, or the shared meal was deleted
+	 * (HTTP 404).
+	 */
+	InvalidShareCode = "invalid_share_code",
 }
 
 /** Body of every non-2xx response. */
@@ -428,6 +441,16 @@ export interface MealIngredientData {
 	section?: string;
 }
 
+/**
+ * A code another household redeems to get a copy of the meal. The code only refers to the
+ * meal on the server; it carries no recipe data.
+ */
+export interface MealShareResponse {
+	/** Code formatted `XXXX-XXXX`. Can be redeemed any number of times until it expires. */
+	code: string;
+	expires_at_ms: number;
+}
+
 /** What an op does to its entity. */
 export type OpAction = 
 	/**
@@ -523,6 +546,17 @@ export interface RecipeDraft {
 	difficulty?: RecipeDifficulty;
 	steps: RecipeStep[];
 	ingredients: IngredientDraft[];
+}
+
+/** `POST /api/v1/households/{household_id}/meal-shares/redeem` */
+export interface RedeemMealShareRequest {
+	code: string;
+}
+
+/** The copy made in the redeeming household. It arrives through sync like any other change. */
+export interface RedeemMealShareResponse {
+	meal_id: string;
+	name: string;
 }
 
 export enum RejectCode {

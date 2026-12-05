@@ -12,6 +12,7 @@ Tasky is a shared weekly meal planner and shopping list for a household. It has 
 | Joining | Invite codes created by any member: `XXXX-XXXX`, valid for 48h, single-use. |
 | Meal plan | Per day and slot (breakfast/lunch/dinner). Each entry is for one person or for the whole household. Weeks start on Monday. |
 | Meals | A household catalog of known meals with optional ingredients (item + amount + unit, optionally grouped in sections) and an optional recipe: steps with section headings, prep/cook time, an image link, tags, course, cuisine, diets and difficulty. Images are links only; the server stores no files. |
+| Sharing meals | Between households on the same server, as copies. A member creates a share code for a meal (`XXXX-XXXX`, reusable for 7 days); a member of another household redeems it and the server copies the meal as it is at that moment, matching ingredient items by name. The code carries no recipe data. The copy is an ordinary, editable meal; there's no link back. A read-only live view of another household's meal (or a Tasky-wide recipe list) may come later. |
 | Recipe import | The server reads a recipe page (`POST /recipes/parse`): the schema.org `Recipe` JSON-LD most recipe sites publish, with ingredient lines split into amount, unit and name. It returns a draft only; the client shows it for review, matches ingredient names to items and saves the meal through sync like any other edit. Only public addresses are fetched. |
 | Lists | Shared lists of three kinds: grocery ("Groceries" by default), checklist and text note. A line is an item, and its amount is the sum of its contributions, so amounts from different meals add up. Personal meals feed the shared list too. |
 | Adding to the list | Explicit: per plan entry or for a whole week, and the user can untick what they already have. No pantry tracking; people check off what they already have at home. |
@@ -53,7 +54,7 @@ A CRDT library (Automerge/Yrs) was deliberately not used: this data is records w
 server/crates/tasky-server/src/
   main.rs         CLI/env config, tracing, graceful shutdown
   lib.rs          AppState + build()
-  routes/         auth, account (me/sessions), tokens (API tokens), household (+invites), sync
+  routes/         auth, account (me/sessions), tokens (API tokens), household (+invites), meal_shares, sync
   openapi.rs      OpenAPI spec
   rest/           REST API for scripts/LLMs (meals, items, lists, plan); writes go through sync.rs
   recipe_import/  POST /recipes/parse: safe fetch (public addresses only), JSON-LD → draft, ingredient line parser

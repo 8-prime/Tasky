@@ -28,6 +28,10 @@ normal synced changes, so the app shows them at once. Get the household ID from 
 **Recipe import:** `POST /api/v1/recipes/parse {\"url\": …}` reads a recipe page into a draft \
 without saving anything; save it with `POST /api/v1/households/{household_id}/meals`.
 
+**Sharing meals:** `POST /api/v1/households/{household_id}/meal-shares {\"meal_id\": …}` returns a \
+code; another household on this server redeems it with \
+`POST /api/v1/households/{household_id}/meal-shares/redeem {\"code\": …}` and gets its own copy.
+
 **Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token, \
 and requests to the REST API, don't need it (a missing header counts as the current version). Every response carries \
 `X-Tasky-Server-Api-Version` and `X-Tasky-Min-Client-Api-Version`.
@@ -56,6 +60,8 @@ and requests to the REST API, don't need it (a missing header counts as the curr
         routes::household::get,
         routes::household::update,
         routes::household::create_invite,
+        routes::meal_shares::create,
+        routes::meal_shares::redeem,
         routes::sync::sync,
         live::live,
         rest::meals::list,
@@ -81,6 +87,7 @@ and requests to the REST API, don't need it (a missing header counts as the curr
         (name = "account", description = "The signed-in user and their sessions"),
         (name = "tokens", description = "API tokens for scripts and LLM tools"),
         (name = "household", description = "Household details and invites"),
+        (name = "meal-shares", description = "Sharing meals with other households on this server (as copies)"),
         (name = "sync", description = "Sync protocol used by the app"),
         (name = "meals", description = "REST API for scripts and LLM tools: meals with ingredients"),
         (name = "items", description = "REST API for scripts and LLM tools: item catalog and categories"),

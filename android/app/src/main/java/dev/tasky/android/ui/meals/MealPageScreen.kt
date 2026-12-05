@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestaurantMenu
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -88,6 +89,8 @@ fun MealPageScreen(vm: MealPageViewModel, onBack: () -> Unit, onEdit: () -> Unit
     val scope = rememberCoroutineScope()
     LaunchedEffect(s.gone) { if (s.gone) onBack() }
     val meal = s.meal
+    val share by vm.share.collectAsState()
+    share?.let { if (meal != null) ShareMealDialog(meal.name, it, vm::dismissShare) }
 
     Scaffold(
         topBar = {
@@ -98,6 +101,9 @@ fun MealPageScreen(vm: MealPageViewModel, onBack: () -> Unit, onEdit: () -> Unit
                 },
                 actions = {
                     if (meal != null) {
+                        if (vm.canShare) {
+                            IconButton(onClick = vm::share) { Icon(Icons.Filled.Share, stringResource(R.string.meal_share)) }
+                        }
                         IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, stringResource(R.string.meals_edit)) }
                         IconButton(onClick = vm::delete) { Icon(Icons.Filled.Delete, stringResource(R.string.meals_delete)) }
                     }

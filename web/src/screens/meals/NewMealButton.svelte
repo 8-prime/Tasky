@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { app, errorMessage } from '../../lib/app.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import { dialogs } from '../../lib/dialogs.svelte';
   import { router } from '../../lib/router.svelte';
 
   /**
@@ -8,7 +10,27 @@
    */
   const OPTIONS: Array<{ label: string; help: string; run: () => void }> = [
     { label: 'Blank meal', help: 'Type or paste the recipe yourself', run: () => router.navigate('/meals/new') },
+    { label: 'Add a shared recipe', help: 'Copy a recipe another household shared with you', run: () => void addShared() },
   ];
+
+  /** Asks for a share code and opens the copy it made. */
+  async function addShared() {
+    const code = await dialogs.prompt({
+      title: 'Add a shared recipe',
+      label: 'Share code',
+      confirm: 'Add',
+      help: 'The code another household got from Share on a recipe, e.g. ABCD-1234. You get your own copy to change as you like.',
+      maxLength: 20,
+    });
+    if (!code?.trim()) return;
+    try {
+      const copy = await app.redeemMealShare(code);
+      app.toast(`Added “${copy.name}”`);
+      router.navigate(`/meals/${copy.meal_id}`);
+    } catch (e) {
+      app.toast(errorMessage(e), 'error');
+    }
+  }
 
   let open = $state(false);
   let root = $state<HTMLElement>();

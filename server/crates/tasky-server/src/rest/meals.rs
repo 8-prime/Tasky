@@ -79,7 +79,11 @@ async fn load(
     Ok(meals)
 }
 
-async fn load_one(conn: &mut SqliteConnection, household_id: Uuid, id: Uuid) -> AppResult<Meal> {
+pub(crate) async fn load_one(
+    conn: &mut SqliteConnection,
+    household_id: Uuid,
+    id: Uuid,
+) -> AppResult<Meal> {
     Ok(load(conn, household_id, Some(id)).await?.remove(0))
 }
 
@@ -193,7 +197,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(created)))
 }
 
-async fn create_meal(w: &mut Writer<'_>, input: NewMeal, what: &str) -> AppResult<Uuid> {
+pub(crate) async fn create_meal(w: &mut Writer<'_>, input: NewMeal, what: &str) -> AppResult<Uuid> {
     check_ingredient_count(&input.ingredients, what)?;
     let data = EntityData::Meal(MealData {
         name: input.name.trim().to_owned(),

@@ -30,7 +30,8 @@ pub type MinorUnits = i64;
 /// - 1: first release.
 /// - 2: categories and stores.
 /// - 3: recipes (steps, times, image, tags, course, cuisine, diets, difficulty, ingredient sections)
-pub const API_VERSION: i32 = 3;
+/// - 4: meal sharing between households (`/meal-shares`). Additive: apps speaking 3 still work.
+pub const API_VERSION: i32 = 4;
 
 /// Oldest app API version this server still accepts. Requests from older apps are refused
 /// with `426 client_outdated`, so the app can tell its user to update.
@@ -126,6 +127,9 @@ pub enum ErrorCode {
     TooLarge,
     /// Recipe import: the URL doesn't point to an HTML page (HTTP 422).
     NotHtml,
+    /// Meal sharing: the share code is unknown or expired, or the shared meal was deleted
+    /// (HTTP 404).
+    InvalidShareCode,
 }
 
 // ───────────────────────────── Server ─────────────────────────────
@@ -371,6 +375,46 @@ pub struct InviteResponse {
     pub code: String,
     #[cfg_attr(feature = "openapi", schema(value_type = i64))]
     pub expires_at_ms: Millis,
+}
+
+// ───────────────────────────── Meal sharing ─────────────────────────────
+
+/// `POST /api/v1/households/{household_id}/meal-shares`: share a meal with other households
+/// on this server.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CreateMealShareRequest {
+    pub meal_id: Uuid,
+}
+
+/// A code another household redeems to get a copy of the meal. The code only refers to the
+/// meal on the server; it carries no recipe data.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MealShareResponse {
+    /// Code formatted `XXXX-XXXX`. Can be redeemed any number of times until it expires.
+    pub code: String,
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    pub expires_at_ms: Millis,
+}
+
+/// `POST /api/v1/households/{household_id}/meal-shares/redeem`
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RedeemMealShareRequest {
+    pub code: String,
+}
+
+/// The copy made in the redeeming household. It arrives through sync like any other change.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RedeemMealShareResponse {
+    pub meal_id: Uuid,
+    pub name: String,
 }
 
 // ───────────────────────────── Synced entities ─────────────────────────────
