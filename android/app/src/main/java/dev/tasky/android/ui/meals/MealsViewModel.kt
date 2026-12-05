@@ -2,6 +2,7 @@ package dev.tasky.android.ui.meals
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.tasky.android.data.MealSharing
 import dev.tasky.android.data.TaskyRepository
 import dev.tasky.android.data.db.ItemRow
 import dev.tasky.android.data.db.ListRow
@@ -18,7 +19,9 @@ import dev.tasky.android.ui.UndoController
 import dev.tasky.android.ui.UndoMessage
 import dev.tasky.android.ui.list.DEFAULT_LIST_NAME
 import dev.tasky.android.ui.plan.ProposalRow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,7 +56,11 @@ data class CatalogState(
  * The Meals tab. The filter lives here (not on disk), so it survives rotation and tab switches
  * but starts empty in a new session.
  */
-class MealsViewModel(private val repo: TaskyRepository, private val today: () -> LocalDate = LocalDate::now) : ViewModel() {
+class MealsViewModel(
+    private val repo: TaskyRepository,
+    private val today: () -> LocalDate = LocalDate::now,
+    private val sharing: MealSharing? = null,
+) : ViewModel() {
     private val q = repo.queries
     private val filter = MutableStateFlow(MealFilter())
     private val sort = MutableStateFlow(MealSort.Name)
@@ -79,6 +86,32 @@ class MealsViewModel(private val repo: TaskyRepository, private val today: () ->
             itemNames = items.second,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogState())
+
+    /** Adding a shared recipe needs the server; previews and tests have none. */
+    val canRedeem: Boolean get() = sharing != null
+    private val _redeem = MutableStateFlow<RedeemState?>(null)
+    /** The "Add a shared recipe" dialog, or null when it is closed. */
+    val redeem: StateFlow<RedeemState?> = _redeem.asStateFlow()
+
+    fun startRedeem() { _redeem.value = RedeemState() }
+    fun dismissRedeem() { if (_redeem.value?.busy != true) _redeem.value = null }
+
+    /** Has the server copy the shared meal here, then opens the copy with [onAdded]. */
+    fun redeem(code: String, onAdded: (String) -> Unit) {
+        val s = sharing ?: return
+        _redeem.value = RedeemState(busy = true)
+        viewModelScope.launch {
+            try {
+                val copy = s.redeem(code)
+                _redeem.value = null
+                onAdded(copy.meal_id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _redeem.value = RedeemState(error = e)
+            }
+        }
+    }
 
     fun setQuery(query: String) = filter.update { it.copy(query = query) }
     fun setSort(s: MealSort) { sort.value = s }

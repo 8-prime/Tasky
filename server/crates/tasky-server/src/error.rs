@@ -56,7 +56,7 @@ fn status_for(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidInvite
         | ErrorCode::Forbidden
         | ErrorCode::ReadOnlyToken => StatusCode::FORBIDDEN,
-        ErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ErrorCode::NotFound | ErrorCode::InvalidShareCode => StatusCode::NOT_FOUND,
         ErrorCode::UsernameTaken => StatusCode::CONFLICT,
         ErrorCode::ClientOutdated => StatusCode::UPGRADE_REQUIRED,
         ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,

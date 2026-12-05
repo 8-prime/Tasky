@@ -2,6 +2,7 @@ package dev.tasky.android.ui.meals
 
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ListItem
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -109,13 +110,24 @@ fun MealsScreen(vm: MealsViewModel, onOpen: (String) -> Unit, onNewMeal: (NewMea
                 supportingContent = { Text(stringResource(R.string.new_meal_import_help)) },
             )
             ListItem(
-                modifier = Modifier.clickable { choosing = false; onNewMeal(NewMeal.Write) }.padding(bottom = 16.dp),
+                modifier = Modifier.clickable { choosing = false; onNewMeal(NewMeal.Write) }
+                    .then(if (vm.canRedeem) Modifier else Modifier.padding(bottom = 16.dp)),
                 leadingContent = { Icon(Icons.Filled.Edit, null) },
                 headlineContent = { Text(stringResource(R.string.new_meal_write)) },
                 supportingContent = { Text(stringResource(R.string.new_meal_write_help)) },
             )
+            if (vm.canRedeem) {
+                ListItem(
+                    modifier = Modifier.clickable { choosing = false; vm.startRedeem() }.padding(bottom = 16.dp),
+                    leadingContent = { Icon(Icons.Filled.Share, null) },
+                    headlineContent = { Text(stringResource(R.string.new_meal_shared)) },
+                    supportingContent = { Text(stringResource(R.string.new_meal_shared_help)) },
+                )
+            }
         }
     }
+    val redeem by vm.redeem.collectAsState()
+    redeem?.let { r -> RedeemShareDialog(r, onRedeem = { code -> vm.redeem(code, onOpen) }, onDismiss = vm::dismissRedeem) }
     val s by vm.state.collectAsState()
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }

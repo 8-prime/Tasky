@@ -14,6 +14,7 @@ fun Resources.errorMessage(e: Throwable): String = when (e) {
         ErrorCode.InvalidCredentials -> getString(R.string.error_invalid_credentials)
         ErrorCode.InvalidSetupToken -> getString(R.string.error_invalid_setup_token)
         ErrorCode.InvalidInvite -> getString(R.string.error_invalid_invite)
+        ErrorCode.InvalidShareCode -> getString(R.string.error_invalid_share_code)
         ErrorCode.UsernameTaken -> getString(R.string.error_username_taken)
         else -> getString(R.string.error_server, e.message ?: e.status.toString())
     }

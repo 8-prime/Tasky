@@ -2,6 +2,7 @@ package dev.tasky.android.ui.meals
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.tasky.android.data.MealSharing
 import dev.tasky.android.data.TaskyRepository
 import dev.tasky.android.data.db.ItemRow
 import dev.tasky.android.data.db.ListRow
@@ -17,9 +18,12 @@ import dev.tasky.android.ui.UndoController
 import dev.tasky.android.ui.UndoMessage
 import dev.tasky.android.ui.list.DEFAULT_LIST_NAME
 import dev.tasky.android.ui.plan.ProposalRow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -68,6 +72,7 @@ class MealPageViewModel(
     private val mealId: String,
     planEntryId: String?,
     private val undo: UndoController = UndoController(repo),
+    private val sharing: MealSharing? = null,
 ) : ViewModel() {
     private val q = repo.queries
     private val chosen = MutableStateFlow<Int?>(null)
@@ -93,6 +98,33 @@ class MealPageViewModel(
             )
         }.combine(chosen) { s, c -> s.copy(chosenServings = c) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MealPageState())
+
+    /** Sharing needs the server; previews and tests have none. */
+    val canShare: Boolean get() = sharing != null
+    private val _share = MutableStateFlow<ShareCodeState?>(null)
+    val share: StateFlow<ShareCodeState?> = _share.asStateFlow()
+    private var sharingJob: Job? = null
+
+    /** Asks the server for a share code; [share] shows the dialog. */
+    fun share() {
+        val s = sharing ?: return
+        sharingJob?.cancel()
+        _share.value = ShareCodeState.Loading
+        sharingJob = viewModelScope.launch {
+            _share.value = try {
+                ShareCodeState.Ready(s.share(mealId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ShareCodeState.Failed(e)
+            }
+        }
+    }
+
+    fun dismissShare() {
+        sharingJob?.cancel()
+        _share.value = null
+    }
 
     fun setServings(servings: Int) { chosen.value = servings.coerceIn(1, 1000) }
 

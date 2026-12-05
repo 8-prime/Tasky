@@ -9,6 +9,7 @@ import dev.tasky.android.api.VersionGate
 import dev.tasky.android.cooking.CookingTimers
 import dev.tasky.android.data.AccountRepository
 import dev.tasky.android.data.KeystoreSecretBox
+import dev.tasky.android.data.MealSharing
 import dev.tasky.android.data.SessionStore
 import dev.tasky.android.data.TaskyRepository
 import dev.tasky.android.data.db.TaskyDatabase
@@ -75,6 +76,12 @@ class AppContainer(private val context: Context) {
         } else {
             coordinator.request()
         }
+    }
+
+    val mealSharing: MealSharing = object : MealSharing {
+        // Sync first: a meal created a moment ago (or offline) must be on the server to be shared.
+        override suspend fun share(mealId: String) = coordinator.syncNow().let { account.shareMeal(mealId) }
+        override suspend fun redeem(code: String) = account.redeemMealShare(code).also { coordinator.syncNow() }
     }
 
     val live: LiveConnection = LiveConnection(

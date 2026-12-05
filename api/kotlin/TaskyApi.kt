@@ -105,6 +105,13 @@ data class CreateHouseholdRequest (
 	val device_name: String
 )
 
+/// `POST /api/v1/households/{household_id}/meal-shares`: share a meal with other households
+/// on this server.
+@Serializable
+data class CreateMealShareRequest (
+	val meal_id: String
+)
+
 /// `POST /api/v1/me/delete`: deletes the account for good. See docs/API.md for what happens
 /// to the household data.
 @Serializable
@@ -206,6 +213,10 @@ enum class ErrorCode(val string: String) {
 	/// Recipe import: the URL doesn't point to an HTML page (HTTP 422).
 	@SerialName("not_html")
 	NotHtml("not_html"),
+	/// Meal sharing: the share code is unknown or expired, or the shared meal was deleted
+	/// (HTTP 404).
+	@SerialName("invalid_share_code")
+	InvalidShareCode("invalid_share_code"),
 }
 
 /// Body of every non-2xx response.
@@ -488,6 +499,15 @@ data class MealIngredientData (
 	val section: String? = null
 )
 
+/// A code another household redeems to get a copy of the meal. The code only refers to the
+/// meal on the server; it carries no recipe data.
+@Serializable
+data class MealShareResponse (
+	/// Code formatted `XXXX-XXXX`. Can be redeemed any number of times until it expires.
+	val code: String,
+	val expires_at_ms: Long
+)
+
 /// What an op does to its entity.
 @Serializable
 sealed class OpAction {
@@ -605,6 +625,19 @@ data class RecipeDraft (
 	val difficulty: RecipeDifficulty? = null,
 	val steps: List<RecipeStep>,
 	val ingredients: List<IngredientDraft>
+)
+
+/// `POST /api/v1/households/{household_id}/meal-shares/redeem`
+@Serializable
+data class RedeemMealShareRequest (
+	val code: String
+)
+
+/// The copy made in the redeeming household. It arrives through sync like any other change.
+@Serializable
+data class RedeemMealShareResponse (
+	val meal_id: String,
+	val name: String
 )
 
 @Serializable

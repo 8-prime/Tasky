@@ -32,6 +32,7 @@
     <string name="error_invalid_credentials">Wrong username or password.</string>
     <string name="error_invalid_setup_token">That household creation token isn’t valid. The server logs the current one at startup and after each use.</string>
     <string name="error_invalid_invite">This invite code is unknown, already used or expired.</string>
+    <string name="error_invalid_share_code">This share code is unknown or expired, or the recipe was deleted.</string>
     <string name="error_username_taken">That username is already taken.</string>
     <string name="error_server">The server said: %1$s</string>
     <string name="error_not_tasky">This doesn’t look like a Tasky server.</string>
@@ -358,6 +359,17 @@
     <string name="new_meal_import_help">Read a recipe from a web page</string>
     <string name="new_meal_write">Write my own</string>
     <string name="new_meal_write_help">Start with an empty recipe</string>
+    <string name="new_meal_shared">Add a shared recipe</string>
+    <string name="new_meal_shared_help">Copy a recipe another household shared with you</string>
+    <string name="meal_share">Share with another household</string>
+    <string name="meal_share_title">Share “%1$s”</string>
+    <string name="meal_share_creating">Creating a share code…</string>
+    <string name="meal_share_help">Another household on this server enters this code under New meal → Add a shared recipe and gets its own copy of the recipe as it is then. Later changes on either side stay separate. The code works until %1$s.</string>
+    <string name="meal_share_send">Send code</string>
+    <string name="meal_share_text">Add “%1$s” to your meals in Tasky: Meals → New meal → Add a shared recipe, code %2$s</string>
+    <string name="redeem_share_title">Add a shared recipe</string>
+    <string name="redeem_share_label">Share code</string>
+    <string name="redeem_share_help">The code another household got from sharing a recipe, e.g. ABCD-1234. You get your own copy to change as you like.</string>
     <string name="import_title">Import recipe</string>
     <string name="import_help">Paste the link of a recipe page. Nothing is saved until you have checked it.</string>
     <string name="import_url">Recipe link</string>

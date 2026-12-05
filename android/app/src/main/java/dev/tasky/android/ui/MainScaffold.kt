@@ -195,7 +195,7 @@ fun MainScaffold(container: AppContainer, sharedUrl: MutableStateFlow<String?> =
             }
             composable<MealsRoute> {
                 MealsScreen(
-                    viewModel { MealsViewModel(container.repository) },
+                    viewModel { MealsViewModel(container.repository, sharing = container.mealSharing) },
                     onOpen = { id -> nav.navigate(MealRoute(id)) },
                     onNewMeal = { kind ->
                         when (kind) {
@@ -218,7 +218,7 @@ fun MainScaffold(container: AppContainer, sharedUrl: MutableStateFlow<String?> =
             composable<MealRoute> { entry ->
                 val route = entry.toRoute<MealRoute>()
                 MealPageScreen(
-                    viewModel { MealPageViewModel(container.repository, route.mealId, route.planEntryId, container.undo) },
+                    viewModel { MealPageViewModel(container.repository, route.mealId, route.planEntryId, container.undo, container.mealSharing) },
                     onBack = { nav.popBackStack() },
                     onEdit = { nav.navigate(MealEditRoute(route.mealId)) },
                     onCook = { servings -> nav.navigate(CookRoute(route.mealId, route.planEntryId, servings)) },
