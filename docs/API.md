@@ -43,6 +43,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | 1 | First release. |
 | 2 | Categories and stores; version headers and `client_outdated`. |
 | 3 | Recipes: steps, prep/cook times, image, tags, course, cuisine, diets, difficulty on `meal`; `section` on `meal_ingredient`. Apps before 3 can't decode the new field changes, so the server refuses them. |
+| 4 | Meal sharing (`/households/{hid}/meal-shares`). Only new endpoints: apps speaking 3 keep working and needn't bump, and the app and web client still send 3. |
 
 - **App → server:** every request carries `X-Tasky-Api-Version`. A missing header counts as version 1.
   Requests below the server's `MIN_CLIENT_API_VERSION` get `426 client_outdated` (except `GET /server-info`
@@ -86,6 +87,8 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | `GET /households/{hid}` | member | → `HouseholdDetails` (name + members) |
 | `PATCH /households/{hid}` | member | `UpdateHouseholdRequest` → `HouseholdDetails` |
 | `POST /households/{hid}/invites` | member | (empty body) → `InviteResponse` |
+| `POST /households/{hid}/meal-shares` | member | `CreateMealShareRequest` → 201 `MealShareResponse` (see [Sharing meals](#sharing-meals)) |
+| `POST /households/{hid}/meal-shares/redeem` | member | `RedeemMealShareRequest` → 201 `RedeemMealShareResponse` |
 | `POST /households/{hid}/sync` | member | `SyncRequest` → `SyncResponse` |
 | `GET /households/{hid}/live` | member | WebSocket upgrade, streams `LiveEvent` |
 | `/households/{hid}/meals`, `/items`, `/categories`, `/lists`, `/plan` | member | [REST API for scripts and LLMs](#rest-api-for-scripts-and-llms) |
@@ -147,6 +150,24 @@ The same is available without the app on the HTML page `GET/POST /delete-account
 - If they were the last member, the household and everything in it are deleted.
 - Otherwise shared data stays. If no owner is left, the longest-standing member becomes owner. Members get `household_changed` and `changed` live events.
 - Expenses keep the deleted user's ID in `paid_by` / `split_among` so balances don't change. That ID is no longer in `HouseholdDetails.members`; show it as an unknown person. Edits to such an expense that still name the deleted user are rejected (`invalid_reference`), because only current members are valid.
+
+### Sharing meals
+
+Meals are shared between households on the same server as **copies**:
+
+1. A member of the sharing household creates a code for a meal: `POST /households/{hid}/meal-shares
+   {"meal_id": …}` → `{"code": "XXXX-XXXX", "expires_at_ms": …}`. The code only refers to the meal on the
+   server and carries no recipe data. It can be redeemed any number of times for 7 days. Codes are forgiving
+   like invite codes (case, dashes and spaces don't matter; O/0 and I/L/1 count as the same).
+2. A member of another household redeems it: `POST /households/{hid}/meal-shares/redeem {"code": …}` →
+   `201 {"meal_id": …, "name": …}`. The server creates a new meal in the redeeming household from the meal
+   **as it is now**: all recipe fields and the ingredients. Ingredient items are matched by name (ignoring case
+   and spaces) and created when missing, like the REST API does. The new meal arrives through sync like any
+   other change, so apps sync and then open `meal_id`.
+
+The copy is an ordinary meal of the receiving household: editable, and independent of the original. A code
+that is unknown or expired, or whose meal was deleted, gets `404 invalid_share_code`. Read-only API tokens get
+`403 read_only_token` on both calls.
 
 ## Data model (synced entities)
 

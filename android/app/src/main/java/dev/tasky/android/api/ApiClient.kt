@@ -2,6 +2,7 @@ package dev.tasky.android.api
 
 import dev.tasky.api.AuthResponse
 import dev.tasky.api.CreateHouseholdRequest
+import dev.tasky.api.CreateMealShareRequest
 import dev.tasky.api.DeleteAccountRequest
 import dev.tasky.api.ErrorBody
 import dev.tasky.api.ErrorCode
@@ -9,9 +10,12 @@ import dev.tasky.api.HouseholdDetails
 import dev.tasky.api.InviteResponse
 import dev.tasky.api.JoinHouseholdRequest
 import dev.tasky.api.LoginRequest
+import dev.tasky.api.MealShareResponse
 import dev.tasky.api.MeResponse
 import dev.tasky.api.ParseRecipeRequest
 import dev.tasky.api.RecipeDraft
+import dev.tasky.api.RedeemMealShareRequest
+import dev.tasky.api.RedeemMealShareResponse
 import dev.tasky.api.ServerInfo
 import dev.tasky.api.SyncRequest
 import dev.tasky.api.SyncResponse
@@ -83,6 +87,10 @@ class ApiClient(
         send("PATCH", "/households/$id", req)
     suspend fun createInvite(householdId: String): InviteResponse =
         send("POST", "/households/$householdId/invites", "{}", serializer<InviteResponse>())
+    suspend fun shareMeal(householdId: String, req: CreateMealShareRequest): MealShareResponse =
+        post("/households/$householdId/meal-shares", req)
+    suspend fun redeemMealShare(householdId: String, req: RedeemMealShareRequest): RedeemMealShareResponse =
+        post("/households/$householdId/meal-shares/redeem", req)
 
     /** Reads a recipe page into a draft; nothing is saved. */
     override suspend fun parseRecipe(url: String): RecipeDraft = post("/recipes/parse", ParseRecipeRequest(url))
