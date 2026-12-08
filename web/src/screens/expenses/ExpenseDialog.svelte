@@ -1,10 +1,27 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { app } from '../../lib/app.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
   import { dialogs } from '../../lib/dialogs.svelte';
   import { today } from '../../lib/domain/dates';
-  import { formatMoney, isValidCurrency, moneyToInput, parseMoney, shares } from '../../lib/domain/expenses';
+  import {
+    formatMoney,
+    isBlankLine,
+    isSettlement,
+    isValidCurrency,
+    lineDraft,
+    moneyToInput,
+    parseLine,
+    parseMoney,
+    remainder,
+    shares,
+    type LineDraft,
+    type LineInput,
+  } from '../../lib/domain/expenses';
+  import { newKey } from '../../lib/domain/recipe';
   import type { ExpenseRow } from '../../lib/domain/rows';
+  import ExpenseItemsEditor from './ExpenseItemsEditor.svelte';
 
   let {
     expense,
@@ -23,20 +40,49 @@
   let split = $state(new Set(expense?.split_among ?? memberIds));
   let category = $state(expense?.category ?? '');
   let note = $state(expense?.note ?? '');
+  /** Settlements can't be itemized. */
+  const canItemize = !expense || !isSettlement(expense);
+  /** The lines as the dialog opened, so saving sends only what was changed here. */
+  const baseLines = expense && canItemize ? app.db.linesOf(expense.id) : [];
+  let lines = $state<LineDraft[]>(baseLines.map((l) => lineDraft(newKey(), l, expense!.currency)));
+  let body = $state<HTMLElement>();
 
   const code = $derived(currency.trim().toUpperCase());
   const currencyOk = $derived(isValidCurrency(code));
   const minor = $derived(currencyOk ? parseMoney(amount, code) : undefined);
   const amountError = $derived(amount.trim() !== '' && minor === undefined);
   const everyone = $derived(memberIds.length > 0 && memberIds.every((m) => split.has(m)));
+  const splitAmong = $derived(memberIds.filter((m) => split.has(m)).concat([...split].filter((u) => !memberIds.includes(u))));
+  /** Typed lines, blank ones left out; invalid ones are undefined. */
+  const parsedLines = $derived(lines.filter((l) => !isBlankLine(l)).map((l) => [l.key, currencyOk ? parseLine(l, code) : undefined] as const));
+  const validLines = $derived(parsedLines.flatMap(([, l]) => (l ? [l] : [])) as LineInput[]);
+  const invalidLines = $derived(new Set(parsedLines.filter(([, l]) => !l).map(([k]) => k)));
+  const itemized = $derived(lines.length > 0);
+  /** What the people below share: the whole amount, or what the items leave. */
+  const shared = $derived(minor === undefined ? undefined : remainder(minor, validLines.map((l) => ({ amount_minor: l.amountMinor, split_among: l.splitAmong }))));
   const perPerson = $derived.by(() => {
-    if (!minor || split.size === 0) return '';
-    const values = [...shares(minor, [...split]).values()];
+    if (!shared || split.size === 0) return '';
+    const values = [...shares(shared, [...split]).values()];
     const lo = Math.min(...values);
     const hi = Math.max(...values);
     return lo === hi ? `${formatMoney(lo, code)} each` : `${formatMoney(lo, code)}–${formatMoney(hi, code)} each`;
   });
-  const valid = $derived(description.trim() !== '' && minor !== undefined && currencyOk && /^\d{4}-\d{2}-\d{2}$/.test(date) && paidBy !== '' && split.size > 0);
+  const valid = $derived(
+    description.trim() !== '' &&
+      minor !== undefined &&
+      currencyOk &&
+      /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+      paidBy !== '' &&
+      split.size > 0 &&
+      invalidLines.size === 0,
+  );
+
+  async function itemize() {
+    const key = newKey();
+    lines = [{ key, name: '', amount: '', split: splitAmong.length ? splitAmong : [...memberIds] }];
+    await tick();
+    body?.querySelector<HTMLInputElement>(`input[data-key="${key}"]`)?.focus();
+  }
 
   function toggle(user: string) {
     const next = new Set(split);
@@ -53,11 +99,12 @@
       currency: code,
       date,
       paidBy,
-      splitAmong: memberIds.filter((m) => split.has(m)).concat([...split].filter((u) => !memberIds.includes(u))),
+      splitAmong,
       category,
       note,
+      lines: canItemize ? validLines : undefined,
     };
-    if (expense) app.repo.updateExpense(expense, input);
+    if (expense) app.repo.updateExpense(expense, input, baseLines);
     else app.repo.createExpense(input);
     onclose();
   }
@@ -69,7 +116,7 @@
   }
 </script>
 
-<Dialog title={expense ? 'Edit expense' : 'Add expense'} {onclose} onsubmit={save}>
+<Dialog title={expense ? 'Edit expense' : 'Add expense'} {onclose} onsubmit={save} wide={itemized}>
   <!-- svelte-ignore a11y_autofocus -->
   <label class="field">What for<input bind:value={description} maxlength="200" autofocus /></label>
   <div class="trio">
@@ -84,7 +131,7 @@
     </select>
   </label>
   <fieldset>
-    <legend>Shared by {#if perPerson}<span class="muted">· {perPerson}</span>{/if}</legend>
+    <legend>{itemized ? 'The rest shared by' : 'Shared by'} {#if perPerson}<span class="muted">· {perPerson}</span>{/if}</legend>
     <label class="check"><input type="checkbox" checked={everyone} onchange={() => (split = everyone ? new Set() : new Set(memberIds))} /> Everyone</label>
     {#each app.members as m (m.user_id)}
       <label class="check"><input type="checkbox" checked={split.has(m.user_id)} onchange={() => toggle(m.user_id)} /> {m.display_name}</label>
@@ -97,6 +144,16 @@
   </label>
   <datalist id="{id}-categories">{#each categories as c (c)}<option value={c}></option>{/each}</datalist>
   <label class="field">Note<input bind:value={note} maxlength="1000" /></label>
+  {#if canItemize}
+    <div bind:this={body}>
+      {#if itemized}
+        <ExpenseItemsEditor bind:lines valid={validLines} invalid={invalidLines} currency={code} amountMinor={minor} split={splitAmong} />
+      {:else}
+        <button type="button" class="btn outlined" onclick={itemize}><Icon name="list" size={18} /> Itemize</button>
+        <p class="help">Split a receipt item by item: each item is shared by its own people, the rest by the people above.</p>
+      {/if}
+    </div>
+  {/if}
   {#snippet actions()}
     {#if expense}<button type="button" class="btn danger" onclick={remove}>Delete</button><span style="flex: 1"></span>{/if}
     <button type="button" class="btn" onclick={onclose}>Cancel</button>

@@ -14,7 +14,7 @@
     spent,
     type Transfer,
   } from '../lib/domain/expenses';
-  import type { ExpenseRow } from '../lib/domain/rows';
+  import type { ExpenseLineRow, ExpenseRow } from '../lib/domain/rows';
   import ExpenseDialog from './expenses/ExpenseDialog.svelte';
   import SettlementDialog from './expenses/SettlementDialog.svelte';
 
@@ -60,9 +60,20 @@
     else editing = e;
   }
 
+  /** What each person owes for an itemized expense: `Alex €19.26 · Sam €23.24` (zero shares left out). */
+  function perPerson(e: ExpenseRow, lines: ExpenseLineRow[]): string {
+    const order = (u: string) => (memberIds.includes(u) ? memberIds.indexOf(u) : memberIds.length);
+    return [...expenseShares(e, lines)]
+      .filter(([, v]) => v !== 0)
+      .sort(([a], [b]) => order(a) - order(b))
+      .map(([u, v]) => `${app.name(u)} ${formatMoney(v, e.currency)}`)
+      .join(' · ');
+  }
+
   function summary(e: ExpenseRow): string {
     const payer = app.name(e.paid_by);
     if (isSettlement(e)) return `${payer} paid ${app.name(e.split_among[0])}`;
+    if (linesOf(e.id).length > 0) return `${payer} paid`;
     const everyone = memberIds.length > 0 && memberIds.every((m) => e.split_among.includes(m)) && e.split_among.length === memberIds.length;
     if (everyone) return `${payer} paid, shared by everyone`;
     if (e.split_among.length === 1) return `${payer} paid for ${app.name(e.split_among[0])}`;
@@ -131,7 +142,8 @@
             <ul class="card">
               {#each m.items as e (e.id)}
                 {@const settlement = isSettlement(e)}
-                {@const myShare = app.me && !settlement ? expenseShares(e, linesOf(e.id)).get(app.me) : undefined}
+                {@const lines = linesOf(e.id)}
+                {@const myShare = app.me && !settlement ? expenseShares(e, lines).get(app.me) : undefined}
                 <li>
                   <button class="expense" type="button" onclick={() => open(e)}>
                     <span class="date muted small">{formatDay(e.date, { day: 'numeric', month: 'short' })}</span>
@@ -140,8 +152,10 @@
                         {#if settlement}<Icon name="swap" size={14} />{/if}
                         {settlement ? summary(e) : e.description}
                         {#if e.category}<span class="chip">{e.category}</span>{/if}
+                        {#if lines.length > 0}<span class="chip" title="Itemized"><Icon name="list" size={12} /> {lines.length} {lines.length === 1 ? 'item' : 'items'}</span>{/if}
                       </span>
                       {#if !settlement}<span class="muted small">{summary(e)}</span>{/if}
+                      {#if lines.length > 0}<span class="muted small">{perPerson(e, lines)}</span>{/if}
                     </span>
                     <span class="money">
                       <strong class:muted={settlement}>{formatMoney(e.amount_minor, e.currency)}</strong>
