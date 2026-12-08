@@ -110,6 +110,12 @@ class AccountRepository(
         return api.shareMeal(sessions.current!!.householdId, CreateMealShareRequest(mealId))
     }
 
+    /** The meal's recipe as a cookbook-style PDF, scaled to [servings]. */
+    suspend fun mealPdf(mealId: String, servings: Int): ByteArray {
+        val api = sessionApi() ?: throw IOException("Not signed in")
+        return api.mealPdf(sessions.current!!.householdId, mealId, servings)
+    }
+
     /** Has the server copy a shared meal into this household. The copy arrives with the next sync. */
     suspend fun redeemMealShare(code: String): RedeemMealShareResponse {
         val api = sessionApi() ?: throw IOException("Not signed in")

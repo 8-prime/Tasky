@@ -1028,3 +1028,48 @@ async fn recipes_round_trip_and_patch_field_by_field() {
     .await;
     assert_eq!(got2, patched);
 }
+
+#[tokio::test]
+async fn meals_export_as_pdf() {
+    let (s, anna, token) = setup().await;
+    let meal = ok(
+        &s,
+        "POST",
+        &token,
+        &path(&anna, "meals"),
+        Some(json!({
+            "name": "Crème brûlée",
+            "default_servings": 4,
+            "steps": [{"text": "Bake in a water bath."}],
+            "ingredients": [{"item_name": "Cream", "amount": 500, "unit": "ml"}],
+        })),
+    )
+    .await;
+    let url = s.url(&path(&anna, &format!("meals/{}/pdf", id(&meal))));
+    let client = reqwest::Client::new();
+
+    let res = client
+        .get(format!("{url}?servings=2"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "application/pdf");
+    assert_eq!(
+        res.headers()["content-disposition"],
+        "attachment; filename=\"Cr_me br_l_e.pdf\"; \
+         filename*=UTF-8''Cr%C3%A8me%20br%C3%BBl%C3%A9e.pdf"
+    );
+    assert!(res.bytes().await.unwrap().starts_with(b"%PDF-"));
+
+    let bad = client
+        .get(format!("{url}?servings=0"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let anon = client.get(&url).send().await.unwrap();
+    assert_eq!(anon.status(), StatusCode::UNAUTHORIZED);
+}

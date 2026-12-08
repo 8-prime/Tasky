@@ -62,6 +62,10 @@ pub fn router(state: AppState) -> Router {
                 .delete(rest::meals::delete),
         )
         .route(
+            "/households/{household_id}/meals/{meal_id}/pdf",
+            get(rest::meals::pdf),
+        )
+        .route(
             "/households/{household_id}/items",
             get(rest::items::list).post(rest::items::create),
         )

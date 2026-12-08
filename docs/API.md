@@ -311,6 +311,7 @@ protocol. It lives under `/api/v1/households/{hid}/…`; every route is in the O
 | `GET /meals` | → `[Meal]`, sorted by name, ingredients inline |
 | `POST /meals` | `NewMeal` or `[NewMeal]` (≤200, all or nothing) → 201 `Meal` or `[Meal]` |
 | `GET /meals/{id}` | → `Meal` |
+| `GET /meals/{id}/pdf` | → `application/pdf`: the recipe typeset as an A4 cookbook page (Typst, bundled New Computer Modern font), sent as a download named after the meal. The photo is fetched from `image_url` with the same checks as recipe import and left out if it can't be loaded. |
 | `PATCH /meals/{id}` | `MealUpdate` → `Meal`. Only fields sent change; `null` clears an optional field (`notes`, `url`, `prep_minutes`, `cook_minutes`, `image_url`, `cuisine`, `difficulty`), and lists (`steps`, `tags`, `course`, `diets`) are replaced whole (`[]` empties one). `ingredients` replaces the list: kept items keep their ingredient (updated in place), missing ones are deleted, new ones added. |
 | `DELETE /meals/{id}` | → 204. Deletes its ingredients; plan entries that used it keep its name as `free_text`. |
 | `GET /items` | → `[Item]` (`id`, `name`, `default_unit`, `category_id`) |
