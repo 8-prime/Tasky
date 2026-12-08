@@ -2,7 +2,13 @@ package dev.tasky.android.data
 
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasky.android.api.TaskyJson
 import dev.tasky.android.data.db.TaskyDatabase
+import dev.tasky.api.EntityData
+import dev.tasky.api.ExpenseLineData
+import dev.tasky.api.ExpenseLineField
+import dev.tasky.api.Op
+import dev.tasky.api.OpAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -125,6 +131,43 @@ class MigrationTest {
             c.moveToFirst()
             assertEquals(200.0, c.getDouble(0), 0.0)
             assertNull(c.getString(1))
+        }
+        db.query("SELECT entityId FROM outbox").use { c ->
+            assertEquals(1, c.count)
+        }
+        db.close()
+    }
+
+    @Test
+    fun v5ToV6ShowsTheExpenseLinesTheServerAlreadySent() {
+        fun line(name: String, amount: Long) = TaskyJson.encodeToString(
+            EntityData.serializer(),
+            EntityData.ExpenseLine(ExpenseLineData("x", name, amount, listOf("a"), 0)),
+        )
+        val rename = TaskyJson.encodeToString(
+            Op.serializer(),
+            Op("l2", "0000000001000-0000-n", OpAction.SetExpenseLine(ExpenseLineField.Name("Empties return"))),
+        )
+        helper.createDatabase(DB, 5).apply {
+            execSQL(
+                "INSERT INTO expenses (id, description, amountMinor, currency, date, paidBy, splitAmong, kind) " +
+                    "VALUES ('x', 'Shop', 1000, 'EUR', '2026-11-01', 'a', 'a,b', 'expense')",
+            )
+            execSQL("INSERT INTO server_entities (id, kind, data) VALUES (?, 'expense_line', ?)", arrayOf("l1", line("Shampoo", 399)))
+            execSQL("INSERT INTO server_entities (id, kind, data) VALUES (?, 'expense_line', ?)", arrayOf("l2", line("Deposit", -25)))
+            execSQL("INSERT INTO server_entities (id, kind, data) VALUES ('bad', 'expense_line', 'not json')")
+            execSQL("INSERT INTO outbox (entityId, op, inFlight) VALUES (?, ?, 0)", arrayOf("l2", rename))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 6, true)
+
+        db.query("SELECT id, expenseId, name, amountMinor, splitAmong, position FROM expense_lines ORDER BY id").use { c ->
+            assertEquals(2, c.count)
+            c.moveToFirst()
+            assertEquals(listOf("l1", "x", "Shampoo", "399", "a", "0"), (0..5).map { c.getString(it) })
+            c.moveToNext()
+            assertEquals(listOf("l2", "x", "Empties return", "-25", "a", "0"), (0..5).map { c.getString(it) })
         }
         db.query("SELECT entityId FROM outbox").use { c ->
             assertEquals(1, c.count)
