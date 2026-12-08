@@ -44,7 +44,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | 2 | Categories and stores; version headers and `client_outdated`. |
 | 3 | Recipes: steps, prep/cook times, image, tags, course, cuisine, diets, difficulty on `meal`; `section` on `meal_ingredient`. Apps before 3 can't decode the new field changes, so the server refuses them. |
 | 4 | Meal sharing (`/households/{hid}/meal-shares`). Only new endpoints: apps speaking 3 keep working and needn't bump, and the app and web client still send 3. |
-| 5 | Itemized expenses: the `expense_line` entity (`set_expense_line`). Apps before 5 can't decode it and would compute wrong balances for itemized expenses, so the server refuses them. |
+| 5 | Itemized expenses: the `expense_line` entity (`set_expense_line`). Additive for now: apps speaking 3 keep working, and the app and web client still send 3. The minimum client version goes to 5 with the Android itemize PR (#38), so no released app shows wrong balances by splitting itemized expenses equally. |
 
 - **App → server:** every request carries `X-Tasky-Api-Version`. A missing header counts as version 1.
   Requests below the server's `MIN_CLIENT_API_VERSION` get `426 client_outdated` (except `GET /server-info`
@@ -306,8 +306,9 @@ The server only stores entries; balances are derived from them. Every client mus
   accepted by the server but ignored for display and balances.
 - **Editing a settlement's people:** the server validates after every op, so swapping payer and recipient can't be done field by field (the intermediate state pays someone back to themselves). Delete the entry and create a new one instead.
 - **Compatibility:** apps from before expenses can't decode `expense` entities. Update all phones together with the server.
-  Lines came with API version 5, which the server requires, because an older app would split an itemized entry
-  equally and show different balances.
+  Lines came with API version 5. For now the server still accepts apps speaking 3, which ignore lines; it will
+  require 5 once the apps can itemize (#38), because an older app would split an itemized entry equally and show
+  different balances.
 
 ## REST API for scripts and LLMs
 
