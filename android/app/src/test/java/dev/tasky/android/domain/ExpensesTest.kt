@@ -2,6 +2,7 @@ package dev.tasky.android.domain
 
 import dev.tasky.android.data.db.EXPENSE_REGULAR
 import dev.tasky.android.data.db.EXPENSE_SETTLEMENT
+import dev.tasky.android.data.db.ExpenseLineRow
 import dev.tasky.android.data.db.ExpenseRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -92,5 +93,88 @@ class ExpensesTest {
         assertEquals("12.50", Money.toInput(1250, "EUR", Locale.US))
         assertEquals("€12.00 + \$5.00", Money.formatAll(mapOf("USD" to 500L, "EUR" to 1200L), Locale.US))
         assertEquals("EUR", Money.localCurrency(Locale.GERMANY))
+    }
+
+    private fun line(id: String, expenseId: String, amount: Long, split: List<String>, position: Int = 0, name: String = "x") =
+        ExpenseLineRow(id, expenseId, name, amount, split.joinToString(","), position)
+
+    @Test
+    fun negativeAmountsAreSplitLikePositiveOnesAndNegated() {
+        // docs/API.md: −7 between c, a, b → a −3, b −2, c −2.
+        assertEquals(mapOf("a" to -3L, "b" to -2L, "c" to -2L), Expenses.shares(-7, listOf("c", "a", "b")))
+        assertEquals(-7L, Expenses.shares(-7, listOf("c", "a", "b")).values.sum())
+    }
+
+    @Test
+    fun settlementsIgnoreLines() {
+        val s = e("a", 2000, listOf("b"), settlement = true)
+        val lines = listOf(line("l1", s.id, 500, listOf("a")))
+        assertEquals(mapOf("b" to 2000L), Expenses.expenseShares(s, lines))
+        assertEquals(mapOf("a" to 2000L, "b" to -2000L), Expenses.balances(listOf(s)) { lines }["EUR"])
+    }
+
+    @Test
+    fun myShareCountsLines() {
+        val shop = e("a", 4250, listOf("a", "b"))
+        val lines = listOf(line("l1", shop.id, 399, listOf("b")))
+        assertEquals(mapOf("EUR" to 2324L), Expenses.shareOf("b", listOf(shop)) { if (it == shop.id) lines else emptyList() })
+        assertEquals(mapOf("EUR" to 2125L), Expenses.shareOf("b", listOf(shop)))
+    }
+
+    @Test
+    fun parsesSignedLineAmounts() {
+        assertEquals(-325L, Money.parseSigned("-3,25", "EUR"))
+        assertEquals(-325L, Money.parseSigned("− 3.25", "EUR"))
+        assertEquals(325L, Money.parseSigned("+3.25", "EUR"))
+        assertEquals(399L, Money.parseSigned("3,99", "EUR"))
+        assertNull(Money.parseSigned("0", "EUR"))
+        assertNull(Money.parseSigned("-0,00", "EUR"))
+        assertNull(Money.parseSigned("--3", "EUR"))
+        assertNull(Money.parseSigned("-", "EUR"))
+        assertNull(Money.parseSigned("10000000000.01", "EUR"))
+        assertEquals(-1_000_000_000_000L, Money.parseSigned("-10000000000", "EUR"))
+        assertEquals("-3,25", Money.toInput(-325, "EUR", Locale.GERMANY))
+    }
+
+    @Test
+    fun parsesLineDrafts() {
+        val ok = ExpenseLines.parse(LineDraft("k", null, " Shampoo ", "3,99", listOf("b", "b")), "EUR")
+        assertEquals(LineInput(null, "Shampoo", 399, listOf("b")), ok)
+        assertNull(ExpenseLines.parse(LineDraft("k", null, " ", "3,99", listOf("b")), "EUR"))
+        assertNull(ExpenseLines.parse(LineDraft("k", null, "Shampoo", "", listOf("b")), "EUR"))
+        assertNull(ExpenseLines.parse(LineDraft("k", null, "Shampoo", "3,99", emptyList()), "EUR"))
+        assertNull(ExpenseLines.parse(LineDraft("k", null, "x".repeat(201), "3,99", listOf("b")), "EUR"))
+        assertTrue(LineDraft("k", null, " ", "", listOf("b")).isBlank)
+    }
+
+    @Test
+    fun lineChangesSendOnlyWhatChangedAndKeepPositionsWherePossible() {
+        val base = listOf(
+            line("l1", "x", 100, listOf("a"), position = 0, name = "Milk"),
+            line("l2", "x", 200, listOf("a", "b"), position = 1, name = "Bread"),
+            line("l3", "x", 300, listOf("b"), position = 2, name = "Soap"),
+        )
+        fun input(l: ExpenseLineRow) = LineInput(l.id, l.name, l.amountMinor, l.participants)
+
+        // Unchanged (members in another order are the same).
+        val same = ExpenseLines.changes(base, base.map { input(it).copy(splitAmong = it.participants.reversed()) })
+        assertEquals(LineChanges(emptyList(), emptyList(), emptyList()), same)
+
+        // Appending a line, editing one and removing another.
+        val edited = ExpenseLines.changes(
+            base,
+            listOf(input(base[0]).copy(amountMinor = 150), input(base[2]), LineInput(null, "Eggs", -50, listOf("b"))),
+        )
+        assertEquals(listOf(LineValues("Eggs", -50, listOf("b"), 3)), edited.added)
+        assertEquals(listOf(LineChange("l1", amountMinor = 150)), edited.changed)
+        assertEquals(listOf("l2"), edited.removed)
+
+        // Moving the last line to the top rewrites only the positions the order needs.
+        val moved = ExpenseLines.changes(base, listOf(input(base[2]), input(base[0]), input(base[1])))
+        assertEquals(listOf(LineChange("l1", position = 3), LineChange("l2", position = 4)), moved.changed)
+
+        // A new expense's lines are numbered from 0.
+        val fresh = ExpenseLines.changes(emptyList(), listOf(LineInput(null, "A", 1, listOf("a")), LineInput(null, "B", 2, listOf("a"))))
+        assertEquals(listOf(0, 1), fresh.added.map { it.position })
     }
 }
