@@ -58,3 +58,47 @@ describe('Repository: recipe editor', () => {
     expect(db().ingredientsByMeal.get(id)!.map((i) => db().items.get(i.item_id)!.name)).toEqual(['Flour', 'Margarine', 'Sugar']);
   });
 });
+
+describe('Repository: grocery list entries', () => {
+  let store: LocalStore;
+  let repo: Repository;
+  const db = () => snapshot(store);
+  const outbox = () => store.takeBatch(10_000).map((r) => r.op.action);
+  const only = (listId: string) => db().contributions.filter((c) => c.list_id === listId);
+
+  beforeEach(() => {
+    store = new LocalStore(() => 'a');
+    repo = new Repository(store, new Hlc('t'), () => {});
+  });
+
+  it('adds an amount to an item added without one, sending only what changed', () => {
+    const listId = repo.createList('Groceries');
+    repo.addToList(listId, 'Milk', undefined, undefined);
+    outbox();
+    repo.updateContribution(only(listId)[0], 2, ' l ', '  ');
+    expect(only(listId)[0]).toMatchObject({ amount: 2, unit: 'l' });
+    expect(only(listId)[0].note ?? undefined).toBeUndefined();
+    expect(outbox().map((a) => (a.type === 'set_contribution' ? a.value : a))).toEqual([
+      { type: 'amount', value: 2 },
+      { type: 'unit', value: 'l' },
+    ]);
+  });
+
+  it('clears an amount and changes the note', () => {
+    const listId = repo.createList('Groceries');
+    repo.addToList(listId, 'Flour', 500, 'g', 'fine');
+    repo.updateContribution(only(listId)[0], undefined, '', 'whole wheat');
+    const c = only(listId)[0];
+    expect(c.amount ?? undefined).toBeUndefined();
+    expect(c.unit ?? undefined).toBeUndefined();
+    expect(c.note).toBe('whole wheat');
+  });
+
+  it('sends nothing when nothing changed', () => {
+    const listId = repo.createList('Groceries');
+    repo.addToList(listId, 'Eggs', 6, undefined);
+    outbox();
+    repo.updateContribution(only(listId)[0], 6, '', undefined);
+    expect(outbox()).toEqual([]);
+  });
+});
