@@ -31,12 +31,14 @@ pub type MinorUnits = i64;
 /// - 2: categories and stores.
 /// - 3: recipes (steps, times, image, tags, course, cuisine, diets, difficulty, ingredient sections)
 /// - 4: meal sharing between households (`/meal-shares`). Additive: apps speaking 3 still work.
-pub const API_VERSION: i32 = 4;
+/// - 5: itemized expenses (`expense_line`, `ExpenseLineField`).
+pub const API_VERSION: i32 = 5;
 
 /// Oldest app API version this server still accepts. Requests from older apps are refused
 /// with `426 client_outdated`, so the app can tell its user to update.
-/// 3, because older apps can't decode the recipe field changes (`MealField::Steps` etc.).
-pub const MIN_CLIENT_API_VERSION: i32 = 3;
+/// 5, because older apps can't decode `expense_line` entities, and would compute balances of
+/// itemized expenses without their lines.
+pub const MIN_CLIENT_API_VERSION: i32 = 5;
 
 /// Request header carrying the API version the app speaks. Requests without it count as
 /// version 1 (apps from before the header existed), except requests with an API token, for which
@@ -434,6 +436,7 @@ pub enum EntityKind {
     Expense,
     Category,
     Store,
+    ExpenseLine,
 }
 
 impl EntityKind {
@@ -449,6 +452,7 @@ impl EntityKind {
             EntityKind::Expense => "expense",
             EntityKind::Category => "category",
             EntityKind::Store => "store",
+            EntityKind::ExpenseLine => "expense_line",
         }
     }
 
@@ -464,6 +468,7 @@ impl EntityKind {
             "expense" => EntityKind::Expense,
             "category" => EntityKind::Category,
             "store" => EntityKind::Store,
+            "expense_line" => EntityKind::ExpenseLine,
             _ => return None,
         })
     }
@@ -707,7 +712,9 @@ pub enum ExpenseKind {
 ///
 /// Balances follow from the entries alone: `paid_by` is credited `amount_minor`, and each
 /// member of `split_among` is debited an equal share (see docs/API.md for the exact rounding).
-/// A settlement uses the same rule, which is why it moves debt back.
+/// A settlement uses the same rule, which is why it moves debt back. An itemized expense has
+/// `expense_line`s: each line is shared by its own members, and only the rest of the amount is
+/// split among `split_among` (see `ExpenseLineData`).
 #[typeshare]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -733,6 +740,31 @@ pub struct ExpenseData {
     pub kind: Option<ExpenseKind>,
 }
 
+/// One line of an itemized expense, e.g. one article on a receipt. Settlements have no lines.
+///
+/// Each line's `amount_minor` is split equally among the line's `split_among`; whatever the
+/// lines don't cover (the expense's `amount_minor` minus the sum of its lines, which may be
+/// negative) is split among the expense's `split_among`. The exact rules and rounding are in
+/// docs/API.md and `docs/fixtures/expense-line-split.json`.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExpenseLineData {
+    /// The expense this line belongs to. Set on create; can't be changed later.
+    pub expense_id: Uuid,
+    /// What it was, e.g. "Shampoo". 1–200 characters.
+    pub name: String,
+    /// Price in minor units of the expense's currency. Not zero; negative for returns,
+    /// bottle deposit refunds and discounts.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    pub amount_minor: MinorUnits,
+    /// Members who share this line equally. Not empty, no duplicates. They needn't be in the
+    /// expense's `split_among`.
+    pub split_among: Vec<Uuid>,
+    /// Display order within the expense, ascending; ties are broken by line ID.
+    pub position: i32,
+}
+
 /// Full data of a synced entity, tagged by kind:
 /// `{"type": "item", "value": {"name": "Milk", ...}}`.
 #[typeshare]
@@ -750,6 +782,7 @@ pub enum EntityData {
     Expense(ExpenseData),
     Category(CategoryData),
     Store(StoreData),
+    ExpenseLine(ExpenseLineData),
 }
 
 impl EntityData {
@@ -765,6 +798,7 @@ impl EntityData {
             EntityData::Expense(_) => EntityKind::Expense,
             EntityData::Category(_) => EntityKind::Category,
             EntityData::Store(_) => EntityKind::Store,
+            EntityData::ExpenseLine(_) => EntityKind::ExpenseLine,
         }
     }
 }
@@ -899,6 +933,19 @@ pub enum ExpenseField {
     Note(Option<String>),
 }
 
+/// There's no `expense_id` variant: a line stays with its expense.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum ExpenseLineField {
+    Name(String),
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    AmountMinor(MinorUnits),
+    SplitAmong(Vec<Uuid>),
+    Position(i32),
+}
+
 // ───────────────────────────── Sync protocol ─────────────────────────────
 
 /// What an op does to its entity.
@@ -923,6 +970,7 @@ pub enum OpAction {
     SetExpense(ExpenseField),
     SetCategory(CategoryField),
     SetStore(StoreField),
+    SetExpenseLine(ExpenseLineField),
 }
 
 /// A single change made by a client. Applying an op twice has no extra effect,

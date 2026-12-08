@@ -1184,3 +1184,343 @@ async fn invalid_expenses_are_rejected() {
         (1_000, a, 2)
     );
 }
+
+fn line(
+    expense_id: Uuid,
+    name: &str,
+    amount_minor: i64,
+    split_among: Vec<Uuid>,
+) -> ExpenseLineData {
+    ExpenseLineData {
+        expense_id,
+        name: name.into(),
+        amount_minor,
+        split_among,
+        position: 0,
+    }
+}
+
+fn create_line(data: ExpenseLineData) -> OpAction {
+    OpAction::Create(EntityData::ExpenseLine(data))
+}
+
+fn as_line(e: &Entity) -> &ExpenseLineData {
+    match &e.data {
+        EntityData::ExpenseLine(x) => x,
+        other => panic!("not an expense line: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn expense_lines_sync_and_merge_field_by_field() {
+    let s = TestServer::start().await;
+    let anna = s.create_household("anna").await;
+    let bob = s.join(&anna, "bob").await;
+    let cleo = s.join(&anna, "cleo").await;
+    let (a, b, c) = (anna.user.id, bob.user.id, cleo.user.id);
+
+    // Anna and Bob share the shop; Cleo isn't in it, but one line is hers.
+    let shop = Uuid::now_v7();
+    let shampoo = Uuid::now_v7();
+    let empties = Uuid::now_v7();
+    let magazine = Uuid::now_v7();
+    let res = s
+        .sync(
+            &anna,
+            0,
+            vec![
+                anna.op(shop, create_expense(expense(a, vec![a, b], 4_250))),
+                anna.op(shampoo, create_line(line(shop, "Shampoo", 399, vec![b]))),
+                anna.op(
+                    empties,
+                    create_line(ExpenseLineData {
+                        position: 1,
+                        ..line(shop, "Empties return", -325, vec![a, b])
+                    }),
+                ),
+                anna.op(
+                    magazine,
+                    create_line(ExpenseLineData {
+                        position: 2,
+                        ..line(shop, "Magazine", 450, vec![c])
+                    }),
+                ),
+            ],
+        )
+        .await;
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+
+    // Bob corrects the price while Anna renames it: both edits survive.
+    s.sync(
+        &bob,
+        0,
+        vec![bob.op(
+            shampoo,
+            OpAction::SetExpenseLine(ExpenseLineField::AmountMinor(429)),
+        )],
+    )
+    .await;
+    let res = s
+        .sync(
+            &anna,
+            0,
+            vec![
+                anna.op(
+                    shampoo,
+                    OpAction::SetExpenseLine(ExpenseLineField::Name("Shampoo 2×".into())),
+                ),
+                anna.op(
+                    shampoo,
+                    OpAction::SetExpenseLine(ExpenseLineField::SplitAmong(vec![b, a])),
+                ),
+                anna.op(
+                    magazine,
+                    OpAction::SetExpenseLine(ExpenseLineField::Position(0)),
+                ),
+            ],
+        )
+        .await;
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+
+    let snap = s.snapshot(&cleo).await;
+    let l = as_line(find(&snap, shampoo).unwrap());
+    assert_eq!(
+        (
+            l.expense_id,
+            l.name.as_str(),
+            l.amount_minor,
+            &l.split_among
+        ),
+        (shop, "Shampoo 2×", 429, &vec![b, a])
+    );
+    assert_eq!(as_line(find(&snap, empties).unwrap()).amount_minor, -325);
+    let m = as_line(find(&snap, magazine).unwrap());
+    assert_eq!((m.position, &m.split_among), (0, &vec![c]));
+}
+
+#[tokio::test]
+async fn invalid_expense_lines_are_rejected() {
+    let s = TestServer::start().await;
+    let anna = s.create_household("anna").await;
+    let bob = s.join(&anna, "bob").await;
+    let outsider = s.create_household("carol").await;
+    let (a, b, c) = (anna.user.id, bob.user.id, outsider.user.id);
+
+    let shop = Uuid::now_v7();
+    let payback = Uuid::now_v7();
+    let pasta = Uuid::now_v7();
+    let foreign = Uuid::now_v7();
+    let setup = s
+        .sync(
+            &anna,
+            0,
+            vec![
+                anna.op(shop, create_expense(expense(a, vec![a, b], 2_000))),
+                anna.op(
+                    payback,
+                    create_expense(ExpenseData {
+                        kind: Some(ExpenseKind::Settlement),
+                        ..expense(b, vec![a], 500)
+                    }),
+                ),
+                anna.op(
+                    pasta,
+                    OpAction::Create(EntityData::Meal(MealData {
+                        name: "Pasta".into(),
+                        default_servings: 2,
+                        ..Default::default()
+                    })),
+                ),
+            ],
+        )
+        .await;
+    assert!(setup.rejected.is_empty(), "{:?}", setup.rejected);
+    let res = s
+        .sync(
+            &outsider,
+            0,
+            vec![outsider.op(foreign, create_expense(expense(c, vec![c], 100)))],
+        )
+        .await;
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+
+    let max = 1_000_000_000_000;
+    let cases: Vec<(ExpenseLineData, RejectCode)> = vec![
+        (line(shop, " ", 100, vec![a]), RejectCode::Validation),
+        (
+            line(shop, &"x".repeat(201), 100, vec![a]),
+            RejectCode::Validation,
+        ),
+        (line(shop, "Bread", 0, vec![a]), RejectCode::Validation),
+        (
+            line(shop, "Bread", max + 1, vec![a]),
+            RejectCode::Validation,
+        ),
+        (
+            line(shop, "Bread", -max - 1, vec![a]),
+            RejectCode::Validation,
+        ),
+        (line(shop, "Bread", 100, vec![]), RejectCode::Validation),
+        (
+            line(shop, "Bread", 100, vec![a, b, a]),
+            RejectCode::Validation,
+        ),
+        (
+            line(shop, "Bread", 100, vec![a, c]),
+            RejectCode::InvalidReference,
+        ),
+        // The expense doesn't exist, is something else, or belongs to another household.
+        (
+            line(Uuid::now_v7(), "Bread", 100, vec![a]),
+            RejectCode::InvalidReference,
+        ),
+        (
+            line(pasta, "Bread", 100, vec![a]),
+            RejectCode::InvalidReference,
+        ),
+        (
+            line(foreign, "Bread", 100, vec![a]),
+            RejectCode::InvalidReference,
+        ),
+        // Settlements have no lines.
+        (line(payback, "Bread", 100, vec![a]), RejectCode::Validation),
+    ];
+    let mut ops: Vec<Op> = cases
+        .iter()
+        .map(|(data, _)| anna.op(Uuid::now_v7(), create_line(data.clone())))
+        .collect();
+    let mut expected: Vec<RejectCode> = cases.iter().map(|(_, code)| *code).collect();
+
+    // Valid lines (the largest amounts, a member who isn't in the expense's split), then set ops
+    // that would break one.
+    let ok = Uuid::now_v7();
+    for amount in [max, -max] {
+        ops.push(anna.op(
+            Uuid::now_v7(),
+            create_line(line(shop, "Edge", amount, vec![b])),
+        ));
+    }
+    ops.push(anna.op(ok, create_line(line(shop, "Bread", 250, vec![b]))));
+    for field in [
+        ExpenseLineField::Name("".into()),
+        ExpenseLineField::AmountMinor(0),
+        ExpenseLineField::SplitAmong(vec![]),
+        ExpenseLineField::SplitAmong(vec![b, c]),
+    ] {
+        ops.push(anna.op(ok, OpAction::SetExpenseLine(field)));
+    }
+    expected.extend([
+        RejectCode::Validation,
+        RejectCode::Validation,
+        RejectCode::Validation,
+        RejectCode::InvalidReference,
+    ]);
+    // A line can't become something else.
+    ops.push(anna.op(ok, OpAction::SetExpense(ExpenseField::AmountMinor(250))));
+    expected.push(RejectCode::KindMismatch);
+
+    let res = s.sync(&anna, 0, ops).await;
+    let codes: Vec<_> = res.rejected.iter().map(|r| r.code).collect();
+    assert_eq!(codes, expected, "{:#?}", res.rejected);
+    // The valid ones landed unchanged.
+    let snap = s.snapshot(&anna).await;
+    let l = as_line(find(&snap, ok).unwrap());
+    assert_eq!(
+        (l.name.as_str(), l.amount_minor, &l.split_among),
+        ("Bread", 250, &vec![b])
+    );
+    let lines = snap
+        .iter()
+        .filter(|e| e.data.kind() == EntityKind::ExpenseLine)
+        .count();
+    assert_eq!(lines, 3);
+}
+
+/// Clients delete an expense together with its lines (and undo writes them all back), like a
+/// meal with its ingredients. A line written to an already deleted expense, e.g. from a device
+/// that was offline, is still accepted, so outboxes drain; clients ignore lines whose expense
+/// isn't there.
+#[tokio::test]
+async fn deleting_an_expense_hides_its_lines() {
+    let s = TestServer::start().await;
+    let anna = s.create_household("anna").await;
+    let bob = s.join(&anna, "bob").await;
+    let (a, b) = (anna.user.id, bob.user.id);
+
+    let shop = Uuid::now_v7();
+    let wine = Uuid::now_v7();
+    let deposit = Uuid::now_v7();
+    let shop_data = expense(a, vec![a, b], 3_000);
+    let wine_data = line(shop, "Wine", 899, vec![a]);
+    let deposit_data = ExpenseLineData {
+        position: 1,
+        ..line(shop, "Deposit", -25, vec![a, b])
+    };
+    s.sync(
+        &anna,
+        0,
+        vec![
+            anna.op(shop, create_expense(shop_data.clone())),
+            anna.op(wine, create_line(wine_data.clone())),
+            anna.op(deposit, create_line(deposit_data.clone())),
+        ],
+    )
+    .await;
+    let cursor = s.sync(&bob, 0, vec![]).await.cursor;
+
+    let res = s
+        .sync(
+            &anna,
+            0,
+            vec![
+                anna.op(wine, OpAction::Delete(EntityKind::ExpenseLine)),
+                anna.op(deposit, OpAction::Delete(EntityKind::ExpenseLine)),
+                anna.op(shop, OpAction::Delete(EntityKind::Expense)),
+            ],
+        )
+        .await;
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+
+    // Other devices get the tombstones; a full sync has none of them.
+    let res = s.sync(&bob, cursor, vec![]).await;
+    for id in [shop, wine, deposit] {
+        assert!(find(&res.changes, id).unwrap().deleted);
+    }
+    let cursor = res.cursor;
+    let snap = s.snapshot(&bob).await;
+    for id in [shop, wine, deposit] {
+        assert!(find(&snap, id).is_none());
+    }
+
+    // Bob was offline and added a line meanwhile: accepted, but its expense is gone.
+    let late = Uuid::now_v7();
+    let res = s
+        .sync(
+            &bob,
+            cursor,
+            vec![bob.op(late, create_line(line(shop, "Crisps", 199, vec![b])))],
+        )
+        .await;
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+    let snap = s.snapshot(&anna).await;
+    assert!(find(&snap, shop).is_none());
+    assert_eq!(as_line(find(&snap, late).unwrap()).expense_id, shop);
+
+    // Undo: the expense first, then its lines, with newer clocks.
+    let res = s
+        .sync(
+            &anna,
+            0,
+            vec![
+                anna.op(shop, create_expense(shop_data)),
+                anna.op(deposit, create_line(deposit_data)),
+                anna.op(wine, create_line(wine_data)),
+            ],
+        )
+        .await;
+    assert!(res.rejected.is_empty(), "{:?}", res.rejected);
+    let snap = s.snapshot(&bob).await;
+    assert_eq!(as_expense(find(&snap, shop).unwrap()).amount_minor, 3_000);
+    assert_eq!(as_line(find(&snap, deposit).unwrap()).amount_minor, -25);
+    assert_eq!(as_line(find(&snap, wine).unwrap()).split_among, vec![a]);
+}

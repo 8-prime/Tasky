@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "4"
+    "version": "5"
   },
   "paths": {
     "/api/v1/auth/create-household": {
@@ -3132,6 +3132,24 @@
                 "$ref": "#/components/schemas/StoreData"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "expense_line"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ExpenseLineData"
+              }
+            }
           }
         ],
         "description": "Full data of a synced entity, tagged by kind:\n`{\"type\": \"item\", \"value\": {\"name\": \"Milk\", ...}}`."
@@ -3148,7 +3166,8 @@
           "list_entry",
           "expense",
           "category",
-          "store"
+          "store",
+          "expense_line"
         ]
       },
       "ErrorBody": {
@@ -3192,7 +3211,7 @@
       },
       "ExpenseData": {
         "type": "object",
-        "description": "One entry in the household's expense book.\n\nBalances follow from the entries alone: `paid_by` is credited `amount_minor`, and each\nmember of `split_among` is debited an equal share (see docs/API.md for the exact rounding).\nA settlement uses the same rule, which is why it moves debt back.",
+        "description": "One entry in the household's expense book.\n\nBalances follow from the entries alone: `paid_by` is credited `amount_minor`, and each\nmember of `split_among` is debited an equal share (see docs/API.md for the exact rounding).\nA settlement uses the same rule, which is why it moves debt back. An itemized expense has\n`expense_line`s: each line is shared by its own members, and only the rest of the amount is\nsplit among `split_among` (see `ExpenseLineData`).",
         "required": [
           "description",
           "amount_minor",
@@ -3425,6 +3444,129 @@
           "expense",
           "settlement"
         ]
+      },
+      "ExpenseLineData": {
+        "type": "object",
+        "description": "One line of an itemized expense, e.g. one article on a receipt. Settlements have no lines.\n\nEach line's `amount_minor` is split equally among the line's `split_among`; whatever the\nlines don't cover (the expense's `amount_minor` minus the sum of its lines, which may be\nnegative) is split among the expense's `split_among`. The exact rules and rounding are in\ndocs/API.md and `docs/fixtures/expense-line-split.json`.",
+        "required": [
+          "expense_id",
+          "name",
+          "amount_minor",
+          "split_among",
+          "position"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Price in minor units of the expense's currency. Not zero; negative for returns,\nbottle deposit refunds and discounts."
+          },
+          "expense_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The expense this line belongs to. Set on create; can't be changed later."
+          },
+          "name": {
+            "type": "string",
+            "description": "What it was, e.g. \"Shampoo\". 1–200 characters."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Display order within the expense, ascending; ties are broken by line ID."
+          },
+          "split_among": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Members who share this line equally. Not empty, no duplicates. They needn't be in the\nexpense's `split_among`."
+          }
+        }
+      },
+      "ExpenseLineField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "name"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "amount_minor"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "split_among"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "position"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          }
+        ],
+        "description": "There's no `expense_id` variant: a line stays with its expense."
       },
       "GroceryContribution": {
         "type": "object",
@@ -5634,6 +5776,24 @@
               },
               "value": {
                 "$ref": "#/components/schemas/StoreField"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_expense_line"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ExpenseLineField"
               }
             }
           }

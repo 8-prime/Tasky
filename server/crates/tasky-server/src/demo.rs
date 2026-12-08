@@ -8,9 +8,9 @@ use anyhow::Context;
 use chrono::{Days, NaiveDate};
 use sqlx::SqliteConnection;
 use tasky_api::{
-    ContributionData, Diet, EntityData, ExpenseData, ExpenseKind, ItemData, ListData,
-    ListEntryData, ListKind, MealData, MealIngredientData, MealSlot, Op, OpAction, PlanEntryData,
-    RecipeDifficulty, RecipeStep,
+    ContributionData, Diet, EntityData, ExpenseData, ExpenseKind, ExpenseLineData, ItemData,
+    ListData, ListEntryData, ListKind, MealData, MealIngredientData, MealSlot, Op, OpAction,
+    PlanEntryData, RecipeDifficulty, RecipeStep,
 };
 use uuid::Uuid;
 
@@ -201,7 +201,7 @@ impl Seed {
         split_among: Vec<Uuid>,
         category: Option<&str>,
         kind: ExpenseKind,
-    ) {
+    ) -> Uuid {
         self.add(EntityData::Expense(ExpenseData {
             description: description.into(),
             amount_minor: cents,
@@ -212,7 +212,20 @@ impl Seed {
             category: category.map(Into::into),
             note: None,
             kind: Some(kind),
-        }));
+        }))
+    }
+
+    /// Lines of an itemized expense, in display order.
+    fn lines(&mut self, expense: Uuid, lines: &[(&str, i64, &[Uuid])]) {
+        for (position, (name, cents, split_among)) in lines.iter().enumerate() {
+            self.add(EntityData::ExpenseLine(ExpenseLineData {
+                expense_id: expense,
+                name: (*name).into(),
+                amount_minor: *cents,
+                split_among: split_among.to_vec(),
+                position: position as i32,
+            }));
+        }
     }
 }
 
@@ -285,7 +298,9 @@ fn sample_ops(alex: Uuid, sam: Uuid, today: NaiveDate) -> Vec<Op> {
     s.plan(day(1), MealSlot::Dinner, Err("Salad with feta"), Some(sam));
     s.plan(day(2), MealSlot::Dinner, Err("Homemade pizza"), None);
 
-    s.expense(
+    // Itemized: two lines are for one person each, the deposit refund is shared, and the
+    // rest of the receipt is split between both.
+    let shop = s.expense(
         "Weekly shop",
         6420,
         day(-6),
@@ -293,6 +308,14 @@ fn sample_ops(alex: Uuid, sam: Uuid, today: NaiveDate) -> Vec<Op> {
         vec![alex, sam],
         Some("Groceries"),
         ExpenseKind::Expense,
+    );
+    s.lines(
+        shop,
+        &[
+            ("Coffee beans", 1199, &[alex]),
+            ("Sunscreen", 899, &[sam]),
+            ("Bottle deposit return", -150, &[alex, sam]),
+        ],
     );
     s.expense(
         "Electricity",
