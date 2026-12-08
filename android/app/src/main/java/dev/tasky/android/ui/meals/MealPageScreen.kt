@@ -1,5 +1,16 @@
 package dev.tasky.android.ui.meals
 
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.core.content.FileProvider
+import dev.tasky.android.ui.LocalSnackbarHostState
+import dev.tasky.android.ui.errorMessage
+import java.io.File
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,6 +102,24 @@ fun MealPageScreen(vm: MealPageViewModel, onBack: () -> Unit, onEdit: () -> Unit
     val meal = s.meal
     val share by vm.share.collectAsState()
     share?.let { if (meal != null) ShareMealDialog(meal.name, it, vm::dismissShare) }
+    val pdf by vm.pdf.collectAsState()
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val snackbar = LocalSnackbarHostState.current
+    LaunchedEffect(pdf) {
+        when (val p = pdf) {
+            is PdfExport.Ready -> {
+                runCatching { sharePdf(context, meal?.name.orEmpty(), p.bytes) }
+                    .onFailure { snackbar.showSnackbar(resources.getString(R.string.meal_pdf_failed, it.message.orEmpty())) }
+                vm.pdfHandled()
+            }
+            is PdfExport.Failed -> {
+                vm.pdfHandled()
+                snackbar.showSnackbar(resources.getString(R.string.meal_pdf_failed, resources.errorMessage(p.error)))
+            }
+            else -> Unit
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -103,6 +132,13 @@ fun MealPageScreen(vm: MealPageViewModel, onBack: () -> Unit, onEdit: () -> Unit
                     if (meal != null) {
                         if (vm.canShare) {
                             IconButton(onClick = vm::share) { Icon(Icons.Filled.Share, stringResource(R.string.meal_share)) }
+                            IconButton(onClick = { vm.exportPdf(s.servings) }, enabled = pdf == null) {
+                                if (pdf == PdfExport.Loading) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Filled.PictureAsPdf, stringResource(R.string.meal_pdf))
+                                }
+                            }
                         }
                         IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, stringResource(R.string.meals_edit)) }
                         IconButton(onClick = vm::delete) { Icon(Icons.Filled.Delete, stringResource(R.string.meals_delete)) }
@@ -305,3 +341,19 @@ private fun ServingsStepper(servings: Int, recipeServings: Int, onChange: (Int) 
 /** `www.example.com/recipes/1` → `example.com`. */
 internal fun hostOf(url: String): String =
     runCatching { java.net.URI(url.trim()).host }.getOrNull()?.removePrefix("www.") ?: url
+
+/** Writes the PDF to the cache (shared through the app's FileProvider) and opens the share sheet. */
+private fun sharePdf(context: Context, mealName: String, bytes: ByteArray) {
+    val dir = File(context.cacheDir, "recipes").apply { mkdirs() }
+    dir.listFiles()?.forEach { it.delete() }
+    val safe = mealName.trim().replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").take(80).ifBlank { "Recipe" }
+    val file = File(dir, "$safe.pdf").apply { writeBytes(bytes) }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("application/pdf")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .putExtra(Intent.EXTRA_TITLE, mealName)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .apply { clipData = ClipData.newRawUri(mealName, uri) }
+    context.startActivity(Intent.createChooser(send, mealName))
+}

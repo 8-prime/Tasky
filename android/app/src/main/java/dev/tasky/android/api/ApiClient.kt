@@ -95,6 +95,10 @@ class ApiClient(
     /** Reads a recipe page into a draft; nothing is saved. */
     override suspend fun parseRecipe(url: String): RecipeDraft = post("/recipes/parse", ParseRecipeRequest(url))
 
+    /** The recipe as a cookbook-style PDF, scaled to [servings]. */
+    suspend fun mealPdf(householdId: String, mealId: String, servings: Int): ByteArray =
+        withContext(Dispatchers.IO) { execute("GET", "/households/$householdId/meals/$mealId/pdf?servings=$servings", null) { it } }
+
     override suspend fun sync(householdId: String, request: SyncRequest): SyncResponse =
         post("/households/$householdId/sync", request)
 
@@ -108,16 +112,27 @@ class ApiClient(
 
     /** Runs on the IO dispatcher: the response body is read (blocking) here. */
     private suspend fun <R> send(method: String, path: String, json: String?, out: KSerializer<R>?): R =
-        withContext(Dispatchers.IO) { execute(method, path, json, out) }
+        withContext(Dispatchers.IO) {
+            execute(method, path, json) { body ->
+                @Suppress("UNCHECKED_CAST")
+                if (out == null) return@execute Unit as R
+                try {
+                    TaskyJson.decodeFromString(out, body.decodeToString())
+                } catch (e: IllegalArgumentException) {
+                    throw IOException("Unexpected response from server", e)
+                }
+            }
+        }
 
-    private suspend fun <R> execute(method: String, path: String, json: String?, out: KSerializer<R>?): R {
+    /** Sends the request; a successful response's body goes to [decode], errors throw. */
+    private suspend fun <R> execute(method: String, path: String, json: String?, decode: (ByteArray) -> R): R {
         val versionCheck = path != SERVER_INFO
-        if (versionCheck) gate.ensureCompatible { execute("GET", SERVER_INFO, null, serializer<ServerInfo>()) }
+        if (versionCheck) gate.ensureCompatible { send("GET", SERVER_INFO, null, serializer<ServerInfo>()) }
         val builder = Request.Builder().url(api + path).header(ApiVersions.REQUEST_HEADER, ApiVersions.APP.toString())
         token?.let { builder.header("Authorization", "Bearer $it") }
         builder.method(method, json?.toRequestBody(JSON))
         http.newCall(builder.build()).await().use { response ->
-            val text = response.body.string()
+            val body = response.body.bytes()
             // Proxies' own error pages have no version headers: only real server answers count.
             response.header(ApiVersions.SERVER_HEADER)?.toIntOrNull()?.let { serverApi ->
                 gate.record(ApiVersions.evaluate(serverApi, response.header(ApiVersions.MIN_CLIENT_HEADER)?.toIntOrNull()))
@@ -128,18 +143,12 @@ class ApiClient(
             }
             gate.status.value.let { if (versionCheck && it != Compatibility.Ok) throw IncompatibleVersionException(it) }
             if (!response.isSuccessful) {
-                val error = runCatching { TaskyJson.decodeFromString<ErrorBody>(text) }.getOrNull()
+                val error = runCatching { TaskyJson.decodeFromString<ErrorBody>(body.decodeToString()) }.getOrNull()
                 val ex = ApiException(response.code, error?.error, error?.message ?: "HTTP ${response.code}")
                 if (token != null && ex.isUnauthorized) onUnauthorized()
                 throw ex
             }
-            @Suppress("UNCHECKED_CAST")
-            if (out == null) return Unit as R
-            return try {
-                TaskyJson.decodeFromString(out, text)
-            } catch (e: IllegalArgumentException) {
-                throw IOException("Unexpected response from server", e)
-            }
+            return decode(body)
         }
     }
 

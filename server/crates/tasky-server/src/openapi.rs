@@ -67,6 +67,7 @@ and requests to the REST API, don't need it (a missing header counts as the curr
         rest::meals::list,
         rest::meals::create,
         rest::meals::get,
+        rest::meals::pdf,
         rest::meals::update,
         rest::meals::delete,
         rest::items::list,

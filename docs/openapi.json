@@ -1433,6 +1433,88 @@
         ]
       }
     },
+    "/api/v1/households/{household_id}/meals/{meal_id}/pdf": {
+      "get": {
+        "tags": [
+          "meals"
+        ],
+        "summary": "Export a meal's recipe as PDF",
+        "description": "The recipe typeset as a cookbook page (A4): title, servings and times, the photo (fetched from `image_url`; left out if it can't be loaded), ingredients by section and numbered steps. Sent as a download named after the meal.",
+        "operationId": "pdf",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "meal_id",
+            "in": "path",
+            "description": "Meal ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "servings",
+            "in": "query",
+            "description": "Scale the ingredients to this many servings (1–1000); the meal's own servings by default",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meal or household",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/households/{household_id}/plan": {
       "get": {
         "tags": [

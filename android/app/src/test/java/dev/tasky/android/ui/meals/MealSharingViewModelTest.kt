@@ -43,6 +43,8 @@ class MealSharingViewModelTest {
         val redeemed = mutableListOf<String>()
         override suspend fun share(mealId: String) = shareResult().also { shared += mealId }
         override suspend fun redeem(code: String) = redeemResult(code).also { redeemed += code }
+        var pdfResult: suspend (String, Int) -> ByteArray = { id, servings -> "%PDF-$id@$servings".toByteArray() }
+        override suspend fun pdf(mealId: String, servings: Int) = pdfResult(mealId, servings)
     }
 
     @Before
@@ -72,6 +74,21 @@ class MealSharingViewModelTest {
         assertEquals(listOf(soup), fake.shared)
         vm.dismissShare()
         assertNull(vm.share.value)
+    }
+
+    @Test
+    fun `exporting a PDF fetches it at the chosen servings`() {
+        val soup = runBlocking { repo.createMeal("Soup", 2, null, null) }
+        val fake = FakeSharing()
+        val vm = MealPageViewModel(repo, soup, null, sharing = fake)
+        vm.exportPdf(5)
+        assertEquals("%PDF-$soup@5", (vm.pdf.value as PdfExport.Ready).bytes.decodeToString())
+        vm.pdfHandled()
+        assertNull(vm.pdf.value)
+
+        fake.pdfResult = { _, _ -> throw invalidCode() }
+        vm.exportPdf(2)
+        assertTrue(vm.pdf.value is PdfExport.Failed)
     }
 
     @Test

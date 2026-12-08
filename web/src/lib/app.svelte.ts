@@ -342,6 +342,13 @@ class App {
     return this.api.request<InviteResponse>('POST', `/households/${this.hid()}/invites`);
   }
 
+  /** The meal's recipe as a cookbook-style PDF, scaled to `servings`. */
+  async mealPdf(mealId: string, servings: number): Promise<Blob> {
+    // The server renders what it has: send recent edits first.
+    await this.syncNow();
+    return this.api.download(`/households/${this.hid()}/meals/${mealId}/pdf?servings=${servings}`);
+  }
+
   /** A code another household on this server can redeem for a copy of the meal. */
   async shareMeal(mealId: string): Promise<MealShareResponse> {
     // A meal created a moment ago must have reached the server to be shared.

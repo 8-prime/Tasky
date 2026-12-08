@@ -82,6 +82,7 @@ class AppContainer(private val context: Context) {
         // Sync first: a meal created a moment ago (or offline) must be on the server to be shared.
         override suspend fun share(mealId: String) = coordinator.syncNow().let { account.shareMeal(mealId) }
         override suspend fun redeem(code: String) = account.redeemMealShare(code).also { coordinator.syncNow() }
+        override suspend fun pdf(mealId: String, servings: Int) = coordinator.syncNow().let { account.mealPdf(mealId, servings) }
     }
 
     val live: LiveConnection = LiveConnection(

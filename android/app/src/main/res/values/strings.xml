@@ -362,6 +362,8 @@
     <string name="new_meal_shared">Add a shared recipe</string>
     <string name="new_meal_shared_help">Copy a recipe another household shared with you</string>
     <string name="meal_share">Share with another household</string>
+    <string name="meal_pdf">Export as PDF</string>
+    <string name="meal_pdf_failed">Couldn’t export the recipe: %1$s</string>
     <string name="meal_share_title">Share “%1$s”</string>
     <string name="meal_share_creating">Creating a share code…</string>
     <string name="meal_share_help">Another household on this server enters this code under New meal → Add a shared recipe and gets its own copy of the recipe as it is then. Later changes on either side stay separate. The code works until %1$s.</string>

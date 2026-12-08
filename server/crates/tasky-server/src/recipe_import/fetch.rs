@@ -5,7 +5,8 @@
 //!   refused if any address isn't public ([`is_public`]). The request then connects to exactly
 //!   the vetted addresses (`resolve_to_addrs`), so a second DNS answer can't swap in another
 //!   one (DNS rebinding). Proxies from the environment are ignored for the same reason.
-//! - [`TIMEOUT`] for everything, at most [`MAX_BYTES`] read, HTML only.
+//! - [`TIMEOUT`] for everything, at most [`MAX_BYTES`] read, HTML only ([`fetch_image`]:
+//!   images only, at most [`MAX_IMAGE_BYTES`]).
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -21,6 +22,8 @@ use url::Host;
 
 /// Most bytes read from a page. Recipe pages are rarely above 1 MB.
 pub const MAX_BYTES: usize = 3 * 1024 * 1024;
+/// Most bytes read from a recipe photo.
+pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 /// Time for the whole fetch, redirects included.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_REDIRECTS: usize = 5;
@@ -82,7 +85,42 @@ fn check_url(url: &Url) -> Result<(), FetchError> {
 /// Fetches an HTML page. With `allow_private`, non-public addresses are allowed (tests and
 /// self-hosters who opt in; see `Config::recipe_import_allow_private`).
 pub async fn fetch(url: Url, allow_private: bool) -> Result<Page, FetchError> {
-    tokio::time::timeout(TIMEOUT, fetch_hops(url, allow_private))
+    let (url, body, content_type) = fetch_within_timeout(url, allow_private, Want::Html).await?;
+    let html = decode(&body, content_type.as_deref());
+    Ok(Page { url, html })
+}
+
+/// Fetches an image (e.g. a recipe photo), with the same checks as [`fetch`].
+pub async fn fetch_image(url: Url, allow_private: bool) -> Result<Vec<u8>, FetchError> {
+    Ok(fetch_within_timeout(url, allow_private, Want::Image)
+        .await?
+        .1)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Want {
+    Html,
+    Image,
+}
+
+impl Want {
+    fn max_bytes(self) -> usize {
+        match self {
+            Want::Html => MAX_BYTES,
+            Want::Image => MAX_IMAGE_BYTES,
+        }
+    }
+}
+
+/// The final URL, the body and its content type.
+type Fetched = (Url, Vec<u8>, Option<String>);
+
+async fn fetch_within_timeout(
+    url: Url,
+    allow_private: bool,
+    want: Want,
+) -> Result<Fetched, FetchError> {
+    tokio::time::timeout(TIMEOUT, fetch_hops(url, allow_private, want))
         .await
         .unwrap_or_else(|_| {
             Err(Failed(format!(
@@ -92,7 +130,7 @@ pub async fn fetch(url: Url, allow_private: bool) -> Result<Page, FetchError> {
         })
 }
 
-async fn fetch_hops(mut url: Url, allow_private: bool) -> Result<Page, FetchError> {
+async fn fetch_hops(mut url: Url, allow_private: bool, want: Want) -> Result<Fetched, FetchError> {
     for _ in 0..=MAX_REDIRECTS {
         check_url(&url)?;
         let addrs = resolve(&url, allow_private).await?;
@@ -109,7 +147,13 @@ async fn fetch_hops(mut url: Url, allow_private: bool) -> Result<Page, FetchErro
             .map_err(|e| Failed(format!("couldn't set up the request: {e}")))?;
         let mut res = client
             .get(url.clone())
-            .header(ACCEPT, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
+            .header(
+                ACCEPT,
+                match want {
+                    Want::Html => "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+                    Want::Image => "image/jpeg,image/png,image/webp,image/gif;q=0.9,*/*;q=0.5",
+                },
+            )
             .header(ACCEPT_LANGUAGE, "en,de;q=0.9,*;q=0.5")
             .send()
             .await
@@ -141,15 +185,28 @@ async fn fetch_hops(mut url: Url, allow_private: bool) -> Result<Page, FetchErro
             .map(str::to_ascii_lowercase);
         if let Some(ct) = &content_type {
             let mime = ct.split(';').next().unwrap_or("").trim();
-            if !(mime == "text/html" || mime == "application/xhtml+xml" || mime.is_empty()) {
-                return Err(NotHtml(format!("the URL points to {mime}, not a web page")));
+            match want {
+                Want::Html => {
+                    if !(mime == "text/html" || mime == "application/xhtml+xml" || mime.is_empty())
+                    {
+                        return Err(NotHtml(format!("the URL points to {mime}, not a web page")));
+                    }
+                }
+                Want::Image => {
+                    if !(mime.starts_with("image/")
+                        || mime == "application/octet-stream"
+                        || mime.is_empty())
+                    {
+                        return Err(Failed(format!("the URL points to {mime}, not an image")));
+                    }
+                }
             }
         }
         let declared = res
             .headers()
             .get(CONTENT_LENGTH)
             .and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
-        if declared.is_some_and(|n| n > MAX_BYTES) {
+        if declared.is_some_and(|n| n > want.max_bytes()) {
             return Err(TooLarge);
         }
         let mut body = Vec::new();
@@ -158,13 +215,12 @@ async fn fetch_hops(mut url: Url, allow_private: bool) -> Result<Page, FetchErro
             .await
             .map_err(|e| Failed(format!("couldn't read the page: {}", root_cause(&e))))?
         {
-            if body.len() + chunk.len() > MAX_BYTES {
+            if body.len() + chunk.len() > want.max_bytes() {
                 return Err(TooLarge);
             }
             body.extend_from_slice(&chunk);
         }
-        let html = decode(&body, content_type.as_deref());
-        return Ok(Page { url, html });
+        return Ok((url, body, content_type));
     }
     Err(Failed(format!("more than {MAX_REDIRECTS} redirects")))
 }

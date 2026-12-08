@@ -67,6 +67,12 @@ data class MealPageState(
         }
 }
 
+sealed interface PdfExport {
+    data object Loading : PdfExport
+    class Ready(val bytes: ByteArray) : PdfExport
+    class Failed(val error: Exception) : PdfExport
+}
+
 class MealPageViewModel(
     private val repo: TaskyRepository,
     private val mealId: String,
@@ -124,6 +130,32 @@ class MealPageViewModel(
     fun dismissShare() {
         sharingJob?.cancel()
         _share.value = null
+    }
+
+    private val _pdf = MutableStateFlow<PdfExport?>(null)
+    /** The PDF export in progress or done; the screen hands a [PdfExport.Ready] to the share sheet. */
+    val pdf: StateFlow<PdfExport?> = _pdf.asStateFlow()
+    private var pdfJob: Job? = null
+
+    /** Asks the server for the recipe as a PDF, scaled to [servings] (the ones shown). */
+    fun exportPdf(servings: Int) {
+        val s = sharing ?: return
+        if (_pdf.value == PdfExport.Loading) return
+        _pdf.value = PdfExport.Loading
+        pdfJob = viewModelScope.launch {
+            _pdf.value = try {
+                PdfExport.Ready(s.pdf(mealId, servings))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PdfExport.Failed(e)
+            }
+        }
+    }
+
+    fun pdfHandled() {
+        pdfJob?.cancel()
+        _pdf.value = null
     }
 
     fun setServings(servings: Int) { chosen.value = servings.coerceIn(1, 1000) }

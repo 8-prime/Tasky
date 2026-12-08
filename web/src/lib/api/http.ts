@@ -106,7 +106,19 @@ export class Api {
     return this.raw<T>(method, path, body, auth);
   }
 
+  /** A binary download such as a recipe PDF. */
+  async download(path: string): Promise<Blob> {
+    await this.ensureCompatible();
+    return (await this.send('GET', path, undefined, true)).blob();
+  }
+
   private async raw<T>(method: string, path: string, body: unknown, auth: boolean): Promise<T> {
+    const text = await (await this.send(method, path, body, auth)).text();
+    return (text ? parseJson<T>(text) : undefined) as T;
+  }
+
+  /** Sends the request; a non-2xx answer throws an `ApiError`. */
+  private async send(method: string, path: string, body: unknown, auth: boolean): Promise<Response> {
     const headers: Record<string, string> = { [API_VERSION_HEADER]: String(API_VERSION) };
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (auth && this.token) headers.authorization = `Bearer ${this.token}`;
@@ -121,8 +133,8 @@ export class Api {
       throw new ApiError(0, undefined, `Can’t reach the server (${e instanceof Error ? e.message : String(e)}).`);
     }
     this.observeHeaders(response.headers);
-    const text = await response.text();
     if (!response.ok) {
+      const text = await response.text();
       let err: ErrorBody | undefined;
       try {
         err = parseJson<ErrorBody>(text);
@@ -134,7 +146,7 @@ export class Api {
       if (response.status === 401 && code === ErrorCode.Unauthorized && auth) this.hooks.onUnauthorized?.();
       throw new ApiError(response.status, code, err?.message ?? `${response.status} ${response.statusText}`.trim());
     }
-    return (text ? parseJson<T>(text) : undefined) as T;
+    return response;
   }
 
   /** Responses without the headers (e.g. a proxy's error page) don't change the verdict. */

@@ -15,6 +15,7 @@
     edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
     copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
     share: 'M12 15V3M8 7l4-4 4 4M5 12v8h14v-8',
+    download: 'M12 3v12M8 11l4 4 4-4M5 19h14',
     more: 'M12 5h.01M12 12h.01M12 19h.01',
     check: 'M5 12.5l4.5 4.5L19 7.5',
     close: 'M6 6l12 12M18 6L6 18',
