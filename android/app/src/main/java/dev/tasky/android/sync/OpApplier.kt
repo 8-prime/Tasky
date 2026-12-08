@@ -33,6 +33,7 @@ val EntityData.kind: EntityKind
         is EntityData.Expense -> EntityKind.Expense
         is EntityData.Category -> EntityKind.Category
         is EntityData.Store -> EntityKind.Store
+        is EntityData.ExpenseLine -> EntityKind.ExpenseLine // Itemized expenses: handled in #38.
     }
 
 val OpAction.kind: EntityKind
@@ -49,6 +50,7 @@ val OpAction.kind: EntityKind
         is OpAction.SetExpense -> EntityKind.Expense
         is OpAction.SetCategory -> EntityKind.Category
         is OpAction.SetStore -> EntityKind.Store
+        is OpAction.SetExpenseLine -> EntityKind.ExpenseLine // Itemized expenses: handled in #38.
     }
 
 /** Same rule as the server: lowercase, trimmed, single-spaced. */
