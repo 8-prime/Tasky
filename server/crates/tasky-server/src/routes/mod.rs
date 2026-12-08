@@ -1,6 +1,7 @@
 pub(crate) mod account;
 pub(crate) mod auth;
 pub(crate) mod household;
+pub(crate) mod meal_shares;
 mod pages;
 pub(crate) mod sync;
 pub(crate) mod tokens;
@@ -41,6 +42,14 @@ pub fn router(state: AppState) -> Router {
         .route("/households/{household_id}/sync", post(sync::sync))
         .route("/households/{household_id}/live", get(live::live))
         .route("/recipes/parse", post(recipe_import::parse))
+        .route(
+            "/households/{household_id}/meal-shares",
+            post(meal_shares::create),
+        )
+        .route(
+            "/households/{household_id}/meal-shares/redeem",
+            post(meal_shares::redeem),
+        )
         // REST API for scripts and LLM tools (see rest/mod.rs).
         .route(
             "/households/{household_id}/meals",
@@ -51,6 +60,10 @@ pub fn router(state: AppState) -> Router {
             get(rest::meals::get)
                 .patch(rest::meals::update)
                 .delete(rest::meals::delete),
+        )
+        .route(
+            "/households/{household_id}/meals/{meal_id}/pdf",
+            get(rest::meals::pdf),
         )
         .route(
             "/households/{household_id}/items",

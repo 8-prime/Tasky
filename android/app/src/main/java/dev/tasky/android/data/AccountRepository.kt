@@ -6,10 +6,14 @@ import dev.tasky.android.data.db.MemberRow
 import dev.tasky.android.data.db.TaskyDatabase
 import dev.tasky.api.AuthResponse
 import dev.tasky.api.CreateHouseholdRequest
+import dev.tasky.api.CreateMealShareRequest
 import dev.tasky.api.DeleteAccountRequest
 import dev.tasky.api.InviteResponse
 import dev.tasky.api.JoinHouseholdRequest
 import dev.tasky.api.LoginRequest
+import dev.tasky.api.MealShareResponse
+import dev.tasky.api.RedeemMealShareRequest
+import dev.tasky.api.RedeemMealShareResponse
 import dev.tasky.api.ServerInfo
 import dev.tasky.api.UpdateHouseholdRequest
 import dev.tasky.api.UpdateMeRequest
@@ -98,6 +102,24 @@ class AccountRepository(
     suspend fun createInvite(): InviteResponse {
         val api = sessionApi() ?: throw IOException("Not signed in")
         return api.createInvite(sessions.current!!.householdId)
+    }
+
+    /** A code another household on this server redeems for a copy of the meal. */
+    suspend fun shareMeal(mealId: String): MealShareResponse {
+        val api = sessionApi() ?: throw IOException("Not signed in")
+        return api.shareMeal(sessions.current!!.householdId, CreateMealShareRequest(mealId))
+    }
+
+    /** The meal's recipe as a cookbook-style PDF, scaled to [servings]. */
+    suspend fun mealPdf(mealId: String, servings: Int): ByteArray {
+        val api = sessionApi() ?: throw IOException("Not signed in")
+        return api.mealPdf(sessions.current!!.householdId, mealId, servings)
+    }
+
+    /** Has the server copy a shared meal into this household. The copy arrives with the next sync. */
+    suspend fun redeemMealShare(code: String): RedeemMealShareResponse {
+        val api = sessionApi() ?: throw IOException("Not signed in")
+        return api.redeemMealShare(sessions.current!!.householdId, RedeemMealShareRequest(code.trim()))
     }
 
     suspend fun updateDisplayName(name: String) {

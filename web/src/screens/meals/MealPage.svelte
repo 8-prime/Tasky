@@ -1,6 +1,6 @@
 <script lang="ts">
   import { MealSlot } from '../../lib/api/tasky-api';
-  import { app } from '../../lib/app.svelte';
+  import { app, errorMessage } from '../../lib/app.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import MealImage from '../../lib/components/MealImage.svelte';
   import { formatDay, today, weekStart } from '../../lib/domain/dates';
@@ -11,6 +11,7 @@
   import { link, router } from '../../lib/router.svelte';
   import AddToListDialog from '../plan/AddToListDialog.svelte';
   import EntryDialog from '../plan/EntryDialog.svelte';
+  import ShareMealDialog from './ShareMealDialog.svelte';
 
   /** A meal's recipe to read: opened from the catalog, or from a plan entry (`?entry=…&servings=…`). */
   let { meal }: { meal: MealRow } = $props();
@@ -45,6 +46,25 @@
 
   let planning = $state(false);
   let adding = $state(false);
+  let sharing = $state(false);
+  let exporting = $state(false);
+
+  async function exportPdf() {
+    exporting = true;
+    try {
+      const blob = await app.mealPdf(meal.id, Math.round(servings));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${meal.name.trim() || 'Recipe'}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      app.toast(`Couldn’t export the recipe: ${errorMessage(e)}`, 'error');
+    } finally {
+      exporting = false;
+    }
+  }
 
   function remove() {
     const back = router.path + location.search;
@@ -57,7 +77,7 @@
 
   function onkeydown(e: KeyboardEvent) {
     const t = e.target as HTMLElement;
-    if (planning || adding || e.altKey || e.ctrlKey || e.metaKey || t.closest('input, textarea, select, [contenteditable]')) return;
+    if (planning || adding || sharing || e.altKey || e.ctrlKey || e.metaKey || t.closest('input, textarea, select, [contenteditable]')) return;
     if (e.key === 'e') router.navigate(`/meals/${meal.id}/edit`);
     if (e.key === '+') step(1);
     if (e.key === '-') step(-1);
@@ -93,6 +113,8 @@
         <button class="btn outlined" type="button" onclick={() => (planning = true)}><Icon name="calendar" size={18} /> Plan…</button>
         <button class="btn outlined" type="button" onclick={() => (adding = true)}><Icon name="cart" size={18} /> Add to list</button>
         <a class="btn outlined" href="/meals/{meal.id}/edit" onclick={link} title="Edit (E)"><Icon name="edit" size={18} /> Edit</a>
+        <button class="btn outlined" type="button" onclick={() => (sharing = true)} title="Give another household a copy"><Icon name="share" size={18} /> Share</button>
+        <button class="btn outlined" type="button" onclick={exportPdf} disabled={exporting} title="Download the recipe as a printable cookbook page"><Icon name="download" size={18} /> {exporting ? 'Exporting…' : 'PDF'}</button>
         <button class="btn danger" type="button" onclick={remove}><Icon name="trash" size={18} /> Delete</button>
       </div>
     </div>
@@ -165,6 +187,10 @@
     onclose={() => (planning = false)}
     onaddtolist={() => (planning = false)}
   />
+{/if}
+
+{#if sharing}
+  <ShareMealDialog {meal} onclose={() => (sharing = false)} />
 {/if}
 
 {#if adding}

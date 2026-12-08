@@ -3,6 +3,7 @@ package dev.tasky.android.ui.list
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tasky.android.data.TaskyRepository
+import dev.tasky.android.data.db.ContributionRow
 import dev.tasky.android.data.db.ItemRow
 import dev.tasky.android.data.db.ListEntryRow
 import dev.tasky.android.data.db.ListRow
@@ -133,6 +134,8 @@ class ShoppingListViewModel(
         val listId = state.value.list?.id ?: return@launch
         undo.offer(UndoMessage.deleted(line.name), repo.removeLine(listId, line.itemId))
     }
+    fun updateContribution(c: ContributionRow, amount: Double?, unit: String?, note: String?) =
+        launch { repo.updateContribution(c, amount, unit, note) }
     fun updateItem(id: String, name: String, categoryId: String?, defaultUnit: String?) =
         launch { repo.updateItem(id, name, categoryId, defaultUnit) }
 

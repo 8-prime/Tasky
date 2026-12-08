@@ -4,7 +4,11 @@ import {
   LiveEventKind,
   type AuthResponse,
   type HouseholdDetails,
+  type CreateMealShareRequest,
   type InviteResponse,
+  type MealShareResponse,
+  type RedeemMealShareRequest,
+  type RedeemMealShareResponse,
   type Member,
   type MeResponse,
   type SyncRequest,
@@ -40,6 +44,8 @@ export function errorMessage(e: unknown): string {
         return 'That household creation token isn’t valid. The server logs the current one at startup and after each use.';
       case ErrorCode.InvalidInvite:
         return 'This invite code is unknown, already used or expired.';
+      case ErrorCode.InvalidShareCode:
+        return 'This share code is unknown or expired, or the recipe was deleted.';
       case ErrorCode.UsernameTaken:
         return 'That username is already taken.';
       default:
@@ -334,6 +340,29 @@ class App {
 
   createInvite(): Promise<InviteResponse> {
     return this.api.request<InviteResponse>('POST', `/households/${this.hid()}/invites`);
+  }
+
+  /** The meal's recipe as a cookbook-style PDF, scaled to `servings`. */
+  async mealPdf(mealId: string, servings: number): Promise<Blob> {
+    // The server renders what it has: send recent edits first.
+    await this.syncNow();
+    return this.api.download(`/households/${this.hid()}/meals/${mealId}/pdf?servings=${servings}`);
+  }
+
+  /** A code another household on this server can redeem for a copy of the meal. */
+  async shareMeal(mealId: string): Promise<MealShareResponse> {
+    // A meal created a moment ago must have reached the server to be shared.
+    await this.syncNow();
+    const body: CreateMealShareRequest = { meal_id: mealId };
+    return this.api.request<MealShareResponse>('POST', `/households/${this.hid()}/meal-shares`, body);
+  }
+
+  /** Copies a shared meal into this household, then syncs so the copy is here to open. */
+  async redeemMealShare(code: string): Promise<RedeemMealShareResponse> {
+    const body: RedeemMealShareRequest = { code: code.trim() };
+    const res = await this.api.request<RedeemMealShareResponse>('POST', `/households/${this.hid()}/meal-shares/redeem`, body);
+    await this.syncNow();
+    return res;
   }
 
   async updateDisplayName(name: string): Promise<void> {

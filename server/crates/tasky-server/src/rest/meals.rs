@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use axum::{
     Json,
-    extract::{Path, State},
-    http::StatusCode,
+    extract::{Path, Query, State},
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use serde_json::Value;
 use sqlx::SqliteConnection;
@@ -21,6 +22,8 @@ use crate::{
     AppState,
     auth::AuthUser,
     error::{AppError, AppResult},
+    recipe_import::fetch,
+    recipe_pdf,
 };
 
 /// Most meals per `POST /meals`.
@@ -79,7 +82,11 @@ async fn load(
     Ok(meals)
 }
 
-async fn load_one(conn: &mut SqliteConnection, household_id: Uuid, id: Uuid) -> AppResult<Meal> {
+pub(crate) async fn load_one(
+    conn: &mut SqliteConnection,
+    household_id: Uuid,
+    id: Uuid,
+) -> AppResult<Meal> {
     Ok(load(conn, household_id, Some(id)).await?.remove(0))
 }
 
@@ -126,6 +133,96 @@ pub async fn get(
 ) -> AppResult<Json<Meal>> {
     let mut tx = read(&state, &auth, household_id).await?;
     Ok(Json(load_one(&mut tx, household_id, meal_id).await?))
+}
+
+/// `GET /households/{household_id}/meals/{meal_id}/pdf`
+#[utoipa::path(
+    get, path = "/api/v1/households/{household_id}/meals/{meal_id}/pdf", tag = "meals",
+    summary = "Export a meal's recipe as PDF",
+    description = "The recipe typeset as a cookbook page (A4): title, servings and times, the \
+photo (fetched from `image_url`; left out if it can't be loaded), ingredients by section and \
+numbered steps. Sent as a download named after the meal.",
+    security(("bearer" = [])),
+    params(
+        ("household_id" = Uuid, Path, description = "Household ID"),
+        ("meal_id" = Uuid, Path, description = "Meal ID"),
+        ("servings" = Option<i32>, Query, description = "Scale the ingredients to this many servings (1–1000); the meal's own servings by default"),
+    ),
+    responses(
+        (status = 200, content_type = "application/pdf", body = Vec<u8>),
+        (status = 401, body = tasky_api::ErrorBody),
+        (status = 404, description = "No such meal or household", body = tasky_api::ErrorBody),
+    )
+)]
+pub async fn pdf(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((household_id, meal_id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<PdfQuery>,
+) -> AppResult<Response> {
+    if query.servings.is_some_and(|s| !(1..=1000).contains(&s)) {
+        return Err(AppError::validation("servings must be between 1 and 1000"));
+    }
+    let mut meal = {
+        let mut tx = read(&state, &auth, household_id).await?;
+        load_one(&mut tx, household_id, meal_id).await?
+    };
+    if let Some(servings) = query.servings {
+        recipe_pdf::scale(&mut meal, servings);
+    }
+    let photo = match meal.image_url.as_deref().map(fetch::parse_url) {
+        Some(Ok(url)) => fetch::fetch_image(url, state.config.recipe_import_allow_private)
+            .await
+            .inspect_err(|e| tracing::debug!(%meal_id, "recipe photo left out of PDF: {e}"))
+            .ok(),
+        _ => None,
+    };
+    let name = meal.name.clone();
+    let bytes = tokio::task::spawn_blocking(move || recipe_pdf::render(&meal, photo))
+        .await
+        .map_err(anyhow::Error::from)??;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/pdf".to_owned()),
+            (header::CONTENT_DISPOSITION, attachment(&name)),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+#[derive(serde::Deserialize)]
+pub struct PdfQuery {
+    servings: Option<i32>,
+}
+
+/// `attachment; filename="…"` naming the file after the meal, with an ASCII fallback and the
+/// UTF-8 name (RFC 6266 / 5987).
+fn attachment(meal_name: &str) -> String {
+    let base = meal_name.trim();
+    let base = if base.is_empty() { "Recipe" } else { base };
+    let ascii: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || " -_.,()&+".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let encoded: String = format!("{base}.pdf")
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    format!("attachment; filename=\"{ascii}.pdf\"; filename*=UTF-8''{encoded}")
 }
 
 /// `POST /households/{household_id}/meals`
@@ -193,7 +290,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(created)))
 }
 
-async fn create_meal(w: &mut Writer<'_>, input: NewMeal, what: &str) -> AppResult<Uuid> {
+pub(crate) async fn create_meal(w: &mut Writer<'_>, input: NewMeal, what: &str) -> AppResult<Uuid> {
     check_ingredient_count(&input.ingredients, what)?;
     let data = EntityData::Meal(MealData {
         name: input.name.trim().to_owned(),
