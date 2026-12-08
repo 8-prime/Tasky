@@ -1,0 +1,279 @@
+{
+ "seconds": 8.138827768620104,
+ "raw": {
+  "id": "gen-1796769566-dmNH1lmmwOSyCMhLoGME",
+  "object": "chat.completion",
+  "created": 1796769566,
+  "model": "anthropic/claude-haiku-5.5",
+  "provider": "Anthropic",
+  "system_fingerprint": null,
+  "service_tier": "default",
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "end_turn",
+    "message": {
+     "role": "assistant",
+     "content": "{\"merchant\":null,\"date\":null,\"currency\":\"EUR\",\"total\":98.65,\"lines\":[{\"name\":\"STEAKHUEFTE\",\"amount\":10.16},{\"name\":\"RD-HACKFLEISCH\",\"amount\":5.79},{\"name\":\"HAHNCHSALATCURRY\",\"amount\":4.20},{\"name\":\"ROSTBRATWU. BACO\",\"amount\":3.99},{\"name\":\"LOEWENBEISSER\",\"amount\":3.69},{\"name\":\"POTATO BUNS\",\"amount\":1.69},{\"name\":\"FRUEHSTUECKSBR.6\",\"amount\":0.59},{\"name\":\"BUTTER CHICKEN\",\"amount\":4.79},{\"name\":\"BANANE BIO\",\"amount\":1.90},{\"name\":\"INGWER BIO\",\"amount\":0.21},{\"name\":\"ZWIEB.GEMUESE\",\"amount\":1.99},{\"name\":\"LAUCHZWIEBEL\",\"amount\":0.79},{\"name\":\"KAROTTE\",\"amount\":0.25},{\"name\":\"CHERRYROMATOMATE\",\"amount\":1.19},{\"name\":\"SALATGURKE\",\"amount\":0.99},{\"name\":\"ESL MILCH 3,5%\",\"amount\":2.85},{\"name\":\"NATURJOGHURT 3,5\",\"amount\":2.67},{\"name\":\"KINDER CHO. FRESH\",\"amount\":2.39},{\"name\":\"2 LAHMACUN\",\"amount\":2.99},{\"name\":\"TK KUERBIS BIO\",\"amount\":1.89},{\"name\":\"LAUGENSTANGEN\",\"amount\":1.99},{\"name\":\"SEMMEL KNOEDEL\",\"amount\":1.99},{\"name\":\"COLLEZ. FARFALLE\",\"amount\":2.69},{\"name\":\"UDON NUDELN\",\"amount\":1.78},{\"name\":\"KNUSPER HONEYS\",\"amount\":3.99},{\"name\":\"HAFERFL. ZART\",\"amount\":0.69},{\"name\":\"BEANZ CLASSIC\",\"amount\":1.99},{\"name\":\"RAPSOEL JA!\",\"amount\":1.69},{\"name\":\"LORBEERBLAETTER\",\"amount\":2.49},{\"name\":\"BOUIL.RIND\",\"amount\":1.99},{\"name\":\"CRISPY CHILI OIL\",\"amount\":5.99},{\"name\":\"TERIYAKI SAUCE\",\"amount\":1.49},{\"name\":\"MAYONNAISE\",\"amount\":2.79},{\"name\":\"ROTKOHL\",\"amount\":2.19},{\"name\":\"JA ZB SCHOKOLADE\",\"amount\":0.89},{\"name\":\"ROCHER\",\"amount\":4.79},{\"name\":\"GUINNESS\",\"amount\":1.79},{\"name\":\"PFAND 0,25 EURO\",\"amount\":0.25},{\"name\":\"ZERO\",\"amount\":2.38},{\"name\":\"PFAND 0,25 EURO\",\"amount\":0.50},{\"name\":\"FUZE TEA\",\"amount\":1.29},{\"name\":\"PFAND 0,25 EURO\",\"amount\":0.25},{\"name\":\"LEERGUT EINWEG\",\"amount\":-1.00},{\"name\":\"LEERGUT EINWEG\",\"amount\":-1.25}]}",
+     "refusal": null,
+     "reasoning": null,
+     "reasoning_details": [
+      {
+       "type": "reasoning.text",
+       "signature": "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.eyJlbmRwb2ludF9zbHVnIjoiYW50aHJvcGljL2NsYXVkZS1oYWlrdS01LjUtMjAyNjEwMDd8YW50aHJvcGljIn0",
+       "format": "anthropic-claude-v1",
+       "index": 0
+      }
+     ]
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 3904,
+   "completion_tokens": 1998,
+   "total_tokens": 5902,
+   "cost": 0.0013894,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.0013894,
+    "upstream_inference_prompt_cost": 0.0003904,
+    "upstream_inference_completions_cost": 0.000999
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 934,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "provider": "Anthropic",
+ "cost": 0.0013894,
+ "tokens": {
+  "prompt_tokens": 3904,
+  "completion_tokens": 1998,
+  "total_tokens": 5902,
+  "cost": 0.0013894,
+  "is_byok": false,
+  "prompt_tokens_details": {
+   "cached_tokens": 0,
+   "cache_write_tokens": 0,
+   "audio_tokens": 0,
+   "video_tokens": 0
+  },
+  "cost_details": {
+   "upstream_inference_cost": 0.0013894,
+   "upstream_inference_prompt_cost": 0.0003904,
+   "upstream_inference_completions_cost": 0.000999
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 934,
+   "image_tokens": 0,
+   "audio_tokens": 0
+  }
+ },
+ "parsed": {
+  "merchant": null,
+  "date": null,
+  "currency": "EUR",
+  "total": 98.65,
+  "lines": [
+   {
+    "name": "STEAKHUEFTE",
+    "amount": 10.16
+   },
+   {
+    "name": "RD-HACKFLEISCH",
+    "amount": 5.79
+   },
+   {
+    "name": "HAHNCHSALATCURRY",
+    "amount": 4.2
+   },
+   {
+    "name": "ROSTBRATWU. BACO",
+    "amount": 3.99
+   },
+   {
+    "name": "LOEWENBEISSER",
+    "amount": 3.69
+   },
+   {
+    "name": "POTATO BUNS",
+    "amount": 1.69
+   },
+   {
+    "name": "FRUEHSTUECKSBR.6",
+    "amount": 0.59
+   },
+   {
+    "name": "BUTTER CHICKEN",
+    "amount": 4.79
+   },
+   {
+    "name": "BANANE BIO",
+    "amount": 1.9
+   },
+   {
+    "name": "INGWER BIO",
+    "amount": 0.21
+   },
+   {
+    "name": "ZWIEB.GEMUESE",
+    "amount": 1.99
+   },
+   {
+    "name": "LAUCHZWIEBEL",
+    "amount": 0.79
+   },
+   {
+    "name": "KAROTTE",
+    "amount": 0.25
+   },
+   {
+    "name": "CHERRYROMATOMATE",
+    "amount": 1.19
+   },
+   {
+    "name": "SALATGURKE",
+    "amount": 0.99
+   },
+   {
+    "name": "ESL MILCH 3,5%",
+    "amount": 2.85
+   },
+   {
+    "name": "NATURJOGHURT 3,5",
+    "amount": 2.67
+   },
+   {
+    "name": "KINDER CHO. FRESH",
+    "amount": 2.39
+   },
+   {
+    "name": "2 LAHMACUN",
+    "amount": 2.99
+   },
+   {
+    "name": "TK KUERBIS BIO",
+    "amount": 1.89
+   },
+   {
+    "name": "LAUGENSTANGEN",
+    "amount": 1.99
+   },
+   {
+    "name": "SEMMEL KNOEDEL",
+    "amount": 1.99
+   },
+   {
+    "name": "COLLEZ. FARFALLE",
+    "amount": 2.69
+   },
+   {
+    "name": "UDON NUDELN",
+    "amount": 1.78
+   },
+   {
+    "name": "KNUSPER HONEYS",
+    "amount": 3.99
+   },
+   {
+    "name": "HAFERFL. ZART",
+    "amount": 0.69
+   },
+   {
+    "name": "BEANZ CLASSIC",
+    "amount": 1.99
+   },
+   {
+    "name": "RAPSOEL JA!",
+    "amount": 1.69
+   },
+   {
+    "name": "LORBEERBLAETTER",
+    "amount": 2.49
+   },
+   {
+    "name": "BOUIL.RIND",
+    "amount": 1.99
+   },
+   {
+    "name": "CRISPY CHILI OIL",
+    "amount": 5.99
+   },
+   {
+    "name": "TERIYAKI SAUCE",
+    "amount": 1.49
+   },
+   {
+    "name": "MAYONNAISE",
+    "amount": 2.79
+   },
+   {
+    "name": "ROTKOHL",
+    "amount": 2.19
+   },
+   {
+    "name": "JA ZB SCHOKOLADE",
+    "amount": 0.89
+   },
+   {
+    "name": "ROCHER",
+    "amount": 4.79
+   },
+   {
+    "name": "GUINNESS",
+    "amount": 1.79
+   },
+   {
+    "name": "PFAND 0,25 EURO",
+    "amount": 0.25
+   },
+   {
+    "name": "ZERO",
+    "amount": 2.38
+   },
+   {
+    "name": "PFAND 0,25 EURO",
+    "amount": 0.5
+   },
+   {
+    "name": "FUZE TEA",
+    "amount": 1.29
+   },
+   {
+    "name": "PFAND 0,25 EURO",
+    "amount": 0.25
+   },
+   {
+    "name": "LEERGUT EINWEG",
+    "amount": -1.0
+   },
+   {
+    "name": "LEERGUT EINWEG",
+    "amount": -1.25
+   }
+  ]
+ },
+ "model": "anthropic/claude-haiku-5.5",
+ "receipt": "rewe-bremen",
+ "run": 0,
+ "score": {
+  "lines_ok": 44,
+  "lines_want": 44,
+  "lines_got": 44,
+  "extra": 0,
+  "total_ok": true,
+  "sum_ok": true,
+  "sum_diff": 0.0,
+  "perfect": true
+ }
+}
