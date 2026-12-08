@@ -1,5 +1,6 @@
 package dev.tasky.android.data
 
+import dev.tasky.android.data.db.ContributionRow
 import dev.tasky.android.data.db.ExpenseRow
 import dev.tasky.android.data.db.MealIngredientRow
 import dev.tasky.android.data.db.MealRow
@@ -271,6 +272,15 @@ class TaskyRepository(
         commit(itemOps + op(Uuids.v7(), OpAction.Create(EntityData.Contribution(contribution))))
         return itemId
     }
+
+    /** Changes the amount, unit and note of one contribution; only changed fields become ops. */
+    suspend fun updateContribution(cur: ContributionRow, amount: Double?, unit: String?, note: String?) = commit(
+        buildList {
+            if (amount != cur.amount) add(op(cur.id, OpAction.SetContribution(ContributionField.Amount(amount))))
+            if (unit.clean() != cur.unit) add(op(cur.id, OpAction.SetContribution(ContributionField.Unit(unit.clean()))))
+            if (note.clean() != cur.note) add(op(cur.id, OpAction.SetContribution(ContributionField.Note(note.clean()))))
+        },
+    )
 
     /** Checks off every currently open contribution of the line. */
     suspend fun checkLine(listId: String, itemId: String) = commit(

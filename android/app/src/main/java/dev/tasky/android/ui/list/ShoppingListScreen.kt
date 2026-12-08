@@ -3,6 +3,7 @@ package dev.tasky.android.ui.list
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tasky.android.R
+import dev.tasky.android.data.db.ContributionRow
 import dev.tasky.android.data.db.ItemRow
 import dev.tasky.android.data.db.ListEntryRow
 import dev.tasky.android.data.db.StoreRow
@@ -87,6 +90,7 @@ private sealed interface ListDialog {
     data object Rename : ListDialog
     data class Line(val line: ListLine) : ListDialog
     data class EditItem(val item: ItemRow) : ListDialog
+    data class EditContribution(val itemName: String, val contribution: ContributionRow) : ListDialog
     data class Category(val itemId: String, val itemName: String) : ListDialog
     data class Entry(val entry: ListEntryRow) : ListDialog
 }
@@ -258,11 +262,16 @@ fun ShoppingListScreen(vm: ShoppingListViewModel, onManageStores: () -> Unit = {
             line = d.line,
             onDismiss = { dialog = null },
             onEditItem = { dialog = s.items.firstOrNull { it.id == d.line.itemId }?.let { ListDialog.EditItem(it) } },
+            onEditContribution = { dialog = ListDialog.EditContribution(d.line.name, it) },
             onCategory = { dialog = ListDialog.Category(d.line.itemId, d.line.name) },
             onRemove = { vm.removeLine(d.line); dialog = null },
         )
         is ListDialog.EditItem -> EditItemDialog(d.item, s.categories, onDismiss = { dialog = null }) { name, categoryId, unit ->
             vm.updateItem(d.item.id, name, categoryId, unit)
+            dialog = null
+        }
+        is ListDialog.EditContribution -> EditContributionDialog(d.itemName, d.contribution, onDismiss = { dialog = null }) { amount, unit, note ->
+            vm.updateContribution(d.contribution, amount, unit, note)
             dialog = null
         }
         is ListDialog.Category -> CategoryPickerDialog(
@@ -447,6 +456,7 @@ private fun LineActionsDialog(
     line: ListLine,
     onDismiss: () -> Unit,
     onEditItem: () -> Unit,
+    onEditContribution: (ContributionRow) -> Unit,
     onCategory: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -460,15 +470,23 @@ private fun LineActionsDialog(
                     label = { Text(categoryLine(line.category, line.automaticCategory)) },
                     trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(AssistChipDefaults.IconSize)) },
                 )
+                // One row per contribution (a line sums the manual ones and those from planned
+                // meals); tap one to change its amount, unit or note.
                 line.contributions.forEach { c ->
                     val amount = Units.formatAmount(c.amount, c.unit)
                     val text = listOfNotNull(amount.ifBlank { null }, c.note).joinToString(" · ")
-                    if (text.isNotEmpty()) {
+                        .ifEmpty { stringResource(R.string.list_no_amount) }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onEditContribution(c) }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             text,
                             textDecoration = if (c.purchased) TextDecoration.LineThrough else null,
                             style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
                         )
+                        Icon(Icons.Filled.Edit, stringResource(R.string.list_edit_amount), Modifier.size(18.dp))
                     }
                 }
             }
@@ -507,5 +525,35 @@ private fun EditItemDialog(item: ItemRow, categories: CategoryIndex, onDismiss: 
             onSelect = { categoryId = it },
         )
         UnitField(unit, { unit = it })
+    }
+}
+
+/** Amount, unit and note of one contribution to a line. */
+@Composable
+private fun EditContributionDialog(
+    itemName: String,
+    contribution: ContributionRow,
+    onDismiss: () -> Unit,
+    onSave: (Double?, String?, String?) -> Unit,
+) {
+    var amount by rememberSaveable { mutableStateOf(contribution.amount?.let(Units::number).orEmpty()) }
+    var unit by rememberSaveable { mutableStateOf(contribution.unit.orEmpty()) }
+    var note by rememberSaveable { mutableStateOf(contribution.note.orEmpty()) }
+    val amountError = amount.isNotBlank() && Units.parseAmount(amount) == null
+    EntryDialog(
+        onDismissRequest = onDismiss,
+        title = itemName,
+        confirmButton = {
+            TextButton(enabled = !amountError, onClick = { onSave(Units.parseAmount(amount), unit, note) }) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AmountField(amount, { amount = it }, Modifier.weight(1f), isError = amountError)
+            UnitField(unit, { unit = it }, Modifier.weight(1f))
+        }
+        TextLine(note, { note = it }, R.string.field_note)
     }
 }
