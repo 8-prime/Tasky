@@ -4,13 +4,13 @@
   import { formatDay, formatMonth } from '../lib/domain/dates';
   import {
     balances as computeBalances,
+    expenseShares,
     formatAllMoney,
     formatMoney,
     isSettlement,
     localCurrency,
     settleUp,
     shareOf,
-    shares,
     spent,
     type Transfer,
   } from '../lib/domain/expenses';
@@ -19,6 +19,7 @@
   import SettlementDialog from './expenses/SettlementDialog.svelte';
 
   const expenses = $derived(app.db.expenses);
+  const linesOf = $derived(app.db.linesOf);
   const memberIds = $derived(app.members.map((m) => m.user_id));
   const defaultCurrency = $derived(expenses[0]?.currency ?? localCurrency());
   const categories = $derived.by(() => {
@@ -31,7 +32,7 @@
   });
 
   const balances = $derived(
-    [...computeBalances(expenses)]
+    [...computeBalances(expenses, linesOf)]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([currency, book]) => {
         // Everyone in the household, plus anyone the entries mention who isn't a member any more.
@@ -118,7 +119,7 @@
 
       <div class="months">
         {#each months as m (m.month)}
-          {@const mine = app.me ? shareOf(app.me, m.items) : new Map()}
+          {@const mine = app.me ? shareOf(app.me, m.items, linesOf) : new Map()}
           <section>
             <div class="month-head">
               <h2>{formatMonth(m.month)}</h2>
@@ -130,7 +131,7 @@
             <ul class="card">
               {#each m.items as e (e.id)}
                 {@const settlement = isSettlement(e)}
-                {@const myShare = app.me && !settlement ? shares(e.amount_minor, e.split_among).get(app.me) : undefined}
+                {@const myShare = app.me && !settlement ? expenseShares(e, linesOf(e.id)).get(app.me) : undefined}
                 <li>
                   <button class="expense" type="button" onclick={() => open(e)}>
                     <span class="date muted small">{formatDay(e.date, { day: 'numeric', month: 'short' })}</span>

@@ -12,6 +12,7 @@ const SET_KINDS: Record<string, EntityKind> = {
   set_expense: EntityKind.Expense,
   set_category: EntityKind.Category,
   set_store: EntityKind.Store,
+  set_expense_line: EntityKind.ExpenseLine,
 };
 
 export function actionKind(action: OpAction): EntityKind {

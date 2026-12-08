@@ -1,8 +1,9 @@
-import { ListKind } from './api/tasky-api';
+import { ExpenseKind, ListKind } from './api/tasky-api';
 import { CategoryIndex } from './domain/categories';
 import type {
   CategoryRow,
   ContributionRow,
+  ExpenseLineRow,
   ExpenseRow,
   ItemRow,
   ListEntryRow,
@@ -36,6 +37,13 @@ export interface Snapshot {
   planEntries: PlanEntryRow[];
   /** Newest first (by date, then creation). */
   expenses: ExpenseRow[];
+  /**
+   * Lines of live, non-settlement expenses, by `position` then id. Lines of a deleted or
+   * unknown expense aren't here: they're ignored everywhere.
+   */
+  linesByExpense: Map<string, ExpenseLineRow[]>;
+  /** An expense's lines (see [linesByExpense]), empty if it has none. */
+  linesOf: (expenseId: string) => ExpenseLineRow[];
 }
 
 export const listKind = (l: ListRow): ListKind => l.kind ?? ListKind.Grocery;
@@ -59,6 +67,7 @@ function build(store: LocalStore): Snapshot {
   const ingredients: MealIngredientRow[] = [];
   const planEntries: PlanEntryRow[] = [];
   const expenses: ExpenseRow[] = [];
+  const lines: ExpenseLineRow[] = [];
   for (const [id, d] of store.entries()) {
     switch (d.type) {
       case 'item':
@@ -91,6 +100,9 @@ function build(store: LocalStore): Snapshot {
       case 'expense':
         expenses.push({ ...d.value, id });
         break;
+      case 'expense_line':
+        lines.push({ ...d.value, id });
+        break;
     }
   }
   const itemList = [...items.values()].sort((a, b) => byText(a.name, b.name));
@@ -99,6 +111,10 @@ function build(store: LocalStore): Snapshot {
   const ingredientsByMeal = new Map<string, MealIngredientRow[]>();
   for (const i of ingredients.sort((a, b) => (a.id < b.id ? -1 : 1))) push(ingredientsByMeal, i.meal_id, i);
   meals.sort((a, b) => byText(a.name, b.name));
+  const itemized = new Set(expenses.filter((e) => e.kind !== ExpenseKind.Settlement).map((e) => e.id));
+  const linesByExpense = new Map<string, ExpenseLineRow[]>();
+  lines.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const l of lines) if (itemized.has(l.expense_id)) push(linesByExpense, l.expense_id, l);
   return {
     items,
     itemsByName,
@@ -117,6 +133,8 @@ function build(store: LocalStore): Snapshot {
     ingredientsByMeal,
     planEntries,
     expenses: expenses.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1)),
+    linesByExpense,
+    linesOf: (expenseId) => linesByExpense.get(expenseId) ?? [],
   };
 }
 
