@@ -15,7 +15,7 @@ import {
 import { snapshot } from './data';
 import type { ProposedContribution } from './domain/mealPlanning';
 import { emptyDraft, ingredientChanges, mealChanges, mealData, type IngredientValues, type MealDraft } from './domain/recipe';
-import type { ExpenseRow, MealIngredientRow, MealRow, PlanEntryRow } from './domain/rows';
+import type { ContributionRow, ExpenseRow, MealIngredientRow, MealRow, PlanEntryRow } from './domain/rows';
 import type { Hlc } from './sync/hlc';
 import type { LocalStore, UndoStep } from './sync/localStore';
 import { normalizeName } from './sync/opApplier';
@@ -306,6 +306,16 @@ export class Repository {
 
   private setPurchased(ids: string[], purchased: boolean): Op[] {
     return ids.map((id) => this.op(id, { type: 'set_contribution', value: { type: 'purchased', value: purchased } }));
+  }
+
+  /** Changes the amount, unit and note of one contribution; only changed fields become ops. */
+  updateContribution(cur: ContributionRow, amount: number | undefined, unit: string | undefined, note?: string): void {
+    const set = (value: Extract<OpAction, { type: 'set_contribution' }>['value']) => this.op(cur.id, { type: 'set_contribution', value });
+    const ops: Op[] = [];
+    if (amount !== (cur.amount ?? undefined)) ops.push(set({ type: 'amount', value: amount }));
+    if (clean(unit) !== (cur.unit ?? undefined)) ops.push(set({ type: 'unit', value: clean(unit) }));
+    if (clean(note) !== (cur.note ?? undefined)) ops.push(set({ type: 'note', value: clean(note) }));
+    this.commit(ops);
   }
 
   /** Checks off every currently open contribution of the line. */

@@ -6,10 +6,10 @@
   import ItemInput from '../../lib/components/ItemInput.svelte';
   import UnitInput from '../../lib/components/UnitInput.svelte';
   import { copyText } from '../../lib/clipboard';
-  import type { CategoryRow, ItemRow, ListRow } from '../../lib/domain/rows';
+  import type { CategoryRow, ContributionRow, ItemRow, ListRow } from '../../lib/domain/rows';
   import { groceryText } from '../../lib/domain/shareText';
   import { groups as groupLines, lines as buildLines, type ListLine } from '../../lib/domain/shoppingList';
-  import { format, formatAmount, parseAmount } from '../../lib/domain/units';
+  import { format, formatAmount, number, parseAmount } from '../../lib/domain/units';
   import { link } from '../../lib/router.svelte';
   import { normalizeName } from '../../lib/sync/opApplier';
   import { clearedText } from '../../lib/toasts.svelte';
@@ -86,6 +86,21 @@
     editName = item.name;
     editUnit = item.default_unit ?? '';
     editCategory = db.categories.get(item.category_id)?.id;
+  }
+
+  // ----- editing one contribution (amount, unit, note) -----
+  let editingContribution = $state<{ itemName: string; row: ContributionRow } | undefined>(undefined);
+  let cAmount = $state('');
+  let cUnit = $state('');
+  let cNote = $state('');
+  const cAmountError = $derived(cAmount.trim() !== '' && parseAmount(cAmount) === undefined);
+
+  function startEditContribution(itemName: string, row: ContributionRow) {
+    openLine = undefined;
+    editingContribution = { itemName, row };
+    cAmount = row.amount != null ? number(row.amount) : '';
+    cUnit = row.unit ?? '';
+    cNote = row.note ?? '';
   }
 
   function supportText(line: ListLine) {
@@ -187,15 +202,45 @@
       itemName={l.name}
       onchange={(id) => app.repo.setItemCategory(l.itemId, id)}
     />
+    <!-- One row per contribution (manual ones and those from planned meals); click to edit it. -->
     {#each l.contributions as c (c.id)}
       {@const text = [formatAmount(c.amount, c.unit), c.note].filter(Boolean).join(' · ')}
-      {#if text}<p class="contribution" class:done={c.purchased}>{text}</p>{/if}
+      <button type="button" class="contribution" class:done={c.purchased} onclick={() => startEditContribution(l.name, c)}>
+        <span class="grow">{text || 'No amount'}</span>
+        <Icon name="edit" size={16} label="Edit amount" />
+      </button>
     {/each}
     {#snippet actions()}
       <button type="button" class="btn danger" onclick={() => { app.offerUndo(`Deleted “${l.name}”`, app.repo.removeLine(list.id, l.itemId)); openLine = undefined; }}>Remove from list</button>
       <span class="grow"></span>
       <button type="button" class="btn" onclick={() => startEditItem(l.itemId)}>Edit item</button>
       <button type="button" class="btn filled" onclick={() => (openLine = undefined)}>Close</button>
+    {/snippet}
+  </Dialog>
+{/if}
+
+{#if editingContribution}
+  {@const ec = editingContribution}
+  <Dialog
+    title={ec.itemName}
+    onclose={() => (editingContribution = undefined)}
+    onsubmit={() => {
+      if (cAmountError) return;
+      app.repo.updateContribution(ec.row, parseAmount(cAmount), cUnit, cNote);
+      editingContribution = undefined;
+    }}
+  >
+    <div class="pair">
+      <label class="field">
+        Amount
+        <input bind:value={cAmount} inputmode="decimal" aria-invalid={cAmountError} placeholder="e.g. 500" />
+      </label>
+      <UnitInput bind:value={cUnit} />
+    </div>
+    <label class="field">Note<input bind:value={cNote} maxlength="1000" /></label>
+    {#snippet actions()}
+      <button type="button" class="btn" onclick={() => (editingContribution = undefined)}>Cancel</button>
+      <button type="submit" class="btn filled" disabled={cAmountError}>Save</button>
     {/snippet}
   </Dialog>
 {/if}
@@ -293,7 +338,25 @@
     white-space: nowrap;
   }
   .contribution {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
     margin: 0;
+    padding: 0.4rem 0.25rem;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .contribution:hover {
+    background: var(--surface-2);
+  }
+  .contribution :global(svg) {
+    color: var(--muted);
   }
   .contribution.done {
     text-decoration: line-through;

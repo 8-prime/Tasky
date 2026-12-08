@@ -115,6 +115,8 @@
     <string name="note_placeholder">Write something…</string>
     <string name="note_text">Note text</string>
     <string name="list_edit_item">Edit item</string>
+    <string name="list_edit_amount">Edit amount</string>
+    <string name="list_no_amount">No amount</string>
     <!-- Categories and stores -->
     <string name="category_automatic">Automatic (%1$s)</string>
     <string name="category_automatic_none">Automatic (none found)</string>
