@@ -3,6 +3,7 @@ package dev.tasky.android.domain
 import dev.tasky.android.data.db.ExpenseLineRow
 import dev.tasky.android.data.db.ExpenseRow
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.util.Currency
@@ -100,36 +101,47 @@ typealias LinesOf = (expenseId: String) -> List<LineAmount>
 object Expenses {
     private val noLines: LinesOf = { emptyList() }
 
-    /**
-     * Splits [amountMinor] equally between [participants]: sorted by ascending id, each gets
-     * `|amount| div n` and the first `|amount| mod n` one cent more; a negative amount is split
-     * the same way and every share negated. The shares always add up to the amount.
-     */
-    fun shares(amountMinor: Long, participants: List<String>): Map<String, Long> {
-        val people = participants.distinct().sorted()
-        if (people.isEmpty()) return emptyMap()
-        val abs = kotlin.math.abs(amountMinor)
-        val base = abs / people.size
-        val extra = abs % people.size
-        return people.withIndex().associate { (i, id) ->
-            val share = base + if (i < extra) 1 else 0
-            id to if (amountMinor < 0) -share else share
-        }
-    }
+    /** [amountMinor] split equally between [participants] by the same rule: the expense without lines. */
+    fun shares(amountMinor: Long, participants: List<String>): Map<String, Long> =
+        expenseShares(amountMinor, participants, emptyList())
 
     /** What the lines don't cover: the amount minus their sum. Zero or negative is fine. */
     fun remainder(amountMinor: Long, lines: List<LineAmount>): Long = amountMinor - lines.sumOf { it.amountMinor }
 
     /**
-     * Each member's share of one expense: every line is split among its own members, and the
-     * [remainder] among the expense's [splitAmong]. Everyone named in the expense or a line is
-     * included, even with 0, in ascending id order. Without lines this is the plain equal split.
+     * Each member's share of one expense (docs/API.md "Expenses"): every line is shared by its own
+     * members and the [remainder] by [splitAmong]; each member's exact share is rounded once for
+     * the whole expense, the leftover cents going to the largest fractions (ties by ascending id).
+     * The shares add up to the amount and each is within a cent of exact. Everyone named in the
+     * expense or a line is included, even with 0, in ascending id order. Without lines this is the
+     * plain equal split.
      */
     fun expenseShares(amountMinor: Long, splitAmong: List<String>, lines: List<LineAmount>): Map<String, Long> {
-        val sum = java.util.TreeMap<String, Long>()
-        for (l in lines) for ((user, s) in shares(l.amountMinor, l.participants)) sum.merge(user, s, Long::plus)
-        for ((user, s) in shares(remainder(amountMinor, lines), splitAmong)) sum.merge(user, s, Long::plus)
-        return sum
+        val groups = lines.map { it.amountMinor to it.participants.distinct() }.toMutableList()
+        val rest = remainder(amountMinor, lines)
+        if (rest != 0L) groups += rest to splitAmong.distinct()
+        val shared = groups.filter { it.second.isNotEmpty() }
+        val members = (splitAmong + lines.flatMap { it.participants }).toSortedSet()
+        // Exact shares as n / d with a common denominator. d can be huge (the lcm of up to 100
+        // group sizes), hence BigInteger.
+        var d = BigInteger.ONE
+        for ((_, people) in shared) {
+            val size = people.size.toBigInteger()
+            d = d / d.gcd(size) * size
+        }
+        val n = members.associateWithTo(HashMap()) { BigInteger.ZERO }
+        for ((amount, people) in shared) {
+            val part = amount.toBigInteger() * (d / people.size.toBigInteger())
+            for (m in people) n[m] = n.getValue(m) + part
+        }
+        // Floor towards minus infinity; the fraction (n - floor * d) is in [0, d).
+        val floor = n.mapValues { (_, v) -> v.divideAndRemainder(d).let { (q, r) -> if (r.signum() < 0) q - BigInteger.ONE else q } }
+        val fraction = n.mapValues { (m, v) -> v - floor.getValue(m) * d }
+        // Cents left after rounding everyone down: one more each for the largest fractions.
+        val total = shared.fold(BigInteger.ZERO) { sum, (amount) -> sum + amount.toBigInteger() }
+        val k = floor.values.fold(total) { left, f -> left - f }.toInt()
+        val up = members.sortedWith(compareByDescending<String> { fraction.getValue(it) }.thenBy { it }).take(k).toSet()
+        return members.associateWithTo(java.util.TreeMap()) { floor.getValue(it).longValueExact() + if (it in up) 1 else 0 }
     }
 
     /** [expenseShares] of a stored entry. Settlements have no lines, so any are ignored. */
