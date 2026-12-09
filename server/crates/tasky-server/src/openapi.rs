@@ -10,7 +10,7 @@ use utoipa::{
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
 };
 
-use crate::{live, recipe_import, rest, routes};
+use crate::{live, receipts, recipe_import, rest, routes};
 
 const DESCRIPTION: &str = "\
 Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.
@@ -27,6 +27,10 @@ normal synced changes, so the app shows them at once. Get the household ID from 
 
 **Recipe import:** `POST /api/v1/recipes/parse {\"url\": …}` reads a recipe page into a draft \
 without saving anything; save it with `POST /api/v1/households/{household_id}/meals`.
+
+**Receipt scanning:** the household owner sets up an OpenRouter key and model with \
+`PUT /api/v1/households/{household_id}/receipt-provider`; members then send receipt photos (JPEG) to \
+`POST /api/v1/households/{household_id}/receipts/parse` and get the lines as a draft, without saving anything.
 
 **Sharing meals:** `POST /api/v1/households/{household_id}/meal-shares {\"meal_id\": …}` returns a \
 code; another household on this server redeems it with \
@@ -80,6 +84,12 @@ and requests to the REST API, don't need it (a missing header counts as the curr
         rest::plan::create,
         rest::plan::delete,
         recipe_import::parse,
+        receipts::get_provider,
+        receipts::put_provider,
+        receipts::delete_provider,
+        receipts::models,
+        receipts::test,
+        receipts::parse,
     ),
     modifiers(&BearerAuth),
     tags(
@@ -95,6 +105,7 @@ and requests to the REST API, don't need it (a missing header counts as the curr
         (name = "lists", description = "REST API for scripts and LLM tools: lists"),
         (name = "plan", description = "REST API for scripts and LLM tools: meal plan"),
         (name = "recipes", description = "Reading recipes from web pages (drafts, nothing is saved)"),
+        (name = "receipts", description = "Reading receipt photos with the household's OpenRouter key (drafts, nothing is saved)"),
     )
 )]
 struct ApiDoc;

@@ -13,6 +13,7 @@ use crate::{
     auth::{AuthUser, validate_name},
     error::AppResult,
     invite::{generate_invite_code, hash_invite_code},
+    receipts,
     sync::current_seq,
     util::{now_ms, parse_uuid},
 };
@@ -71,6 +72,7 @@ pub async fn get(
             name,
         },
         members,
+        receipt_scanning: receipts::scanning_available(&state, household_id).await?,
     }))
 }
 
