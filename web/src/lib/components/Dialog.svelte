@@ -12,6 +12,7 @@
     children,
     actions,
     wide = false,
+    xwide = false,
   }: {
     title: string;
     onclose: () => void;
@@ -19,6 +20,8 @@
     children: Snippet;
     actions?: Snippet;
     wide?: boolean;
+    /** Room for a picture beside the form (a scanned receipt). */
+    xwide?: boolean;
   } = $props();
 
   let dialog: HTMLDialogElement;
@@ -32,6 +35,7 @@
 <dialog
   bind:this={dialog}
   class:wide
+  class:xwide
   aria-labelledby="dialog-title"
   oncancel={(e) => {
     e.preventDefault();
@@ -75,6 +79,9 @@
   }
   dialog.wide {
     width: min(44rem, calc(100vw - 2rem));
+  }
+  dialog.xwide {
+    width: min(76rem, calc(100vw - 2rem));
   }
   dialog::backdrop {
     background: rgb(10 20 18 / 0.45);
