@@ -58,7 +58,7 @@ private enum class HouseholdDialog { DisplayName, HouseholdName, Logout, DeleteA
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HouseholdScreen(vm: HouseholdViewModel) {
+fun HouseholdScreen(vm: HouseholdViewModel, receipts: ReceiptSettingsViewModel? = null) {
     val s by vm.state.collectAsState()
     val invite by vm.invite.collectAsState()
     val error by vm.error.collectAsState()
@@ -115,6 +115,15 @@ fun HouseholdScreen(vm: HouseholdViewModel) {
             }
             error?.let {
                 Text(LocalResources.current.errorMessage(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+            }
+            if (receipts != null) {
+                val owner = s.members.firstOrNull { it.role == "owner" }
+                ReceiptSettingsSection(
+                    receipts,
+                    owner = owner != null && owner.userId == session.userId,
+                    ownerName = owner?.displayName,
+                    scanning = session.receiptScanning,
+                )
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 

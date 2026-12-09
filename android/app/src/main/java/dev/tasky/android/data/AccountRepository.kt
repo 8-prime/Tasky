@@ -83,7 +83,7 @@ class AccountRepository(
         onSignedIn()
     }
 
-    /** Refetches the household name and members into the local cache. */
+    /** Refetches the household name, members and whether receipts can be scanned into the local cache. */
     suspend fun refreshHousehold() {
         val api = sessionApi() ?: return
         val s = sessions.current ?: return
@@ -95,7 +95,11 @@ class AccountRepository(
         db.queries().deleteMembersExcept(members.map { it.userId })
         sessions.update { cur ->
             val me = members.firstOrNull { it.userId == cur.userId }
-            cur.copy(householdName = details.household.name, displayName = me?.displayName ?: cur.displayName)
+            cur.copy(
+                householdName = details.household.name,
+                displayName = me?.displayName ?: cur.displayName,
+                receiptScanning = details.receipt_scanning == true,
+            )
         }
     }
 
