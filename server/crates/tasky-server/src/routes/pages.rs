@@ -67,6 +67,25 @@ fn contact_html(state: &AppState) -> String {
 /// `GET /privacy`
 pub async fn privacy(State(state): State<AppState>) -> Html<String> {
     let contact = contact_html(&state);
+    let (receipt_key, photos, third_parties, receipts) = if state.config.receipt_scanning {
+        (
+            "\n  <li><b>Receipt scanning setup:</b> if your household's owner sets up receipt scanning, the household's OpenRouter API key and chosen model. The key is only used to read your household's receipts and is never shown to anyone, not even to members.</li>",
+            " (except receipt photos you choose to scan, see below)",
+            " (except receipt photos you choose to scan, see below)",
+            r#"
+
+<h2>Receipt scanning</h2>
+<p>If your household's owner has set up receipt scanning, members can photograph a receipt to have its
+lines read for an expense. The photo is then sent, over HTTPS, to <a href="https://openrouter.ai/privacy">OpenRouter</a>
+and on to the provider of the AI model the owner chose (for example Anthropic or Google), using the
+household's own OpenRouter account. Tasky asks OpenRouter to use only providers that don't store or
+train on the data. The photo and the lines read from it are <b>not stored by Tasky</b>: you see the
+lines, correct them and save the expense like any other. Scanning is optional; expenses can always be
+typed in.</p>"#,
+        )
+    } else {
+        ("", "", "", "")
+    };
     page(
         "Privacy policy",
         &format!(
@@ -80,14 +99,14 @@ Questions: {contact}.</p>
   <li><b>Your account:</b> username, display name and a salted hash of your password (never the password itself).</li>
   <li><b>Sessions:</b> one per signed-in device, with the device name and when it was last used, so you can see and sign out your devices.</li>
   <li><b>Household content you create:</b> lists, items, notes, meals, meal plans and expenses (descriptions, amounts, who paid and who shares).</li>
-  <li><b>Invite codes</b> (hashed) and who used them.</li>
+  <li><b>Invite codes</b> (hashed) and who used them.</li>{receipt_key}
 </ul>
-<p>The app does not collect your location, contacts, photos, advertising ID or usage analytics, and
+<p>The app does not collect your location, contacts, photos{photos}, advertising ID or usage analytics, and
 contains no ads, trackers or third-party SDKs.</p>
 
 <h2>Why</h2>
 <p>Only to run the service: to sign you in and to sync your household's data between its members' devices.
-Nothing is sold, shared with third parties or used for advertising.</p>
+Nothing is sold, shared with third parties{third_parties} or used for advertising.</p>{receipts}
 
 <h2>Who can see it</h2>
 <p>The members of your household see the household's content and each other's display names.

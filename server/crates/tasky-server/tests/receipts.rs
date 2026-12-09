@@ -959,3 +959,20 @@ async fn delete_account(s: &TestServer, user: &TestUser) {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn privacy_page_mentions_receipt_photos_when_enabled() {
+    let privacy = |s: &TestServer| {
+        let req = s.http.get(format!("{}/privacy", s.base));
+        async move { req.send().await.unwrap().text().await.unwrap() }
+    };
+    let on = TestServer::start().await;
+    let html = privacy(&on).await;
+    assert!(html.contains("Receipt scanning"));
+    assert!(html.contains("OpenRouter"));
+    assert!(html.contains("not stored by Tasky"));
+    let off = TestServer::start_with(|c| c.receipt_scanning = false).await;
+    let html = privacy(&off).await;
+    assert!(!html.contains("OpenRouter"));
+    assert!(html.contains("Privacy policy"));
+}

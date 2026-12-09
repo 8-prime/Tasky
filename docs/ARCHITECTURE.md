@@ -16,7 +16,8 @@ Tasky is a shared weekly meal planner and shopping list for a household. It has 
 | Recipe import | The server reads a recipe page (`POST /recipes/parse`): the schema.org `Recipe` JSON-LD most recipe sites publish, with ingredient lines split into amount, unit and name. It returns a draft only; the client shows it for review, matches ingredient names to items and saves the meal through sync like any other edit. Only public addresses are fetched. |
 | Lists | Shared lists of three kinds: grocery ("Groceries" by default), checklist and text note. A line is an item, and its amount is the sum of its contributions, so amounts from different meals add up. Personal meals feed the shared list too. |
 | Adding to the list | Explicit: per plan entry or for a whole week, and the user can untick what they already have. No pantry tracking; people check off what they already have at home. |
-| Expenses | A shared expense book: who paid, and which members share the cost (equally). "Whole household" is the member list at the time. An expense can be itemized: each line (one article of a receipt) is shared by its own members, and whatever the lines don't cover is shared by the expense's members. Balances per currency are computed on the client with integer cents, by rules shared through `docs/fixtures/expense-line-split.json`; repayments are recorded as settlements. Receipt scanning comes later. |
+| Expenses | A shared expense book: who paid, and which members share the cost (equally). "Whole household" is the member list at the time. An expense can be itemized: each line (one article of a receipt) is shared by its own members, and whatever the lines don't cover is shared by the expense's members. Balances per currency are computed on the client with integer cents, by rules shared through `docs/fixtures/expense-line-split.json`; repayments are recorded as settlements. Receipts can be scanned into lines (see below). |
+| Receipt scanning | A photo of a receipt is read by a vision model through OpenRouter into a draft of lines for the itemize screen; nothing is saved and Tasky doesn't keep the photo. Each household brings its own OpenRouter key and model, set by the owner (stored in plain text on the server, never sent to clients), so the operator pays nothing. One provider (OpenRouter) gives a choice of models with one hand-written client; the recommended models read the test receipts perfectly in `scripts/receipt-eval/`, whose prompt and schema the server uses unchanged. Requests ask for structured outputs and providers that don't keep data. Operators can turn the feature off (`TASKY_RECEIPT_SCANNING=false`). Not in v1: custom endpoints, an operator-wide key, key encryption. |
 | Categories | Every household starts with built-in categories (fruit & vegetables, dairy, …) and can rename, delete and add its own. Categories are entities with IDs, so renaming one doesn't break anything that refers to it. Items are categorized automatically from their name on the client (English and German keywords). A category picked by hand is stored on the item and always wins; there's no stored "automatic" value, so better guessing in a newer app also improves old items. |
 | Store layouts | A `store` holds the order its categories are walked in. Each phone picks the store it's shopping in (a device setting), and the list is grouped by category in that order. Planned next: item locations per store (aisle/shelf or coordinates) and a route through the store. They would be a separate entity keyed by store and item, so a store layout stays the fallback for items without a known location. |
 | Versions | App and server exchange an integer API version on every request/response. A server refuses apps that are too old (`426 client_outdated`); an app stops syncing with a server that's too old. Either way the app shows who has to update and keeps local edits queued until versions fit. Scripts using an API token may leave the version header out. |
@@ -58,6 +59,7 @@ server/crates/tasky-server/src/
   openapi.rs      OpenAPI spec
   rest/           REST API for scripts/LLMs (meals, items, lists, plan); writes go through sync.rs
   recipe_import/  POST /recipes/parse: safe fetch (public addresses only), JSON-LD → draft, ingredient line parser
+  receipts/       receipt scanning: OpenRouter client, prompt/schema, answer → draft, setup endpoints, limits
   sync.rs         op application (LWW), validation, change feed
   categories.rs   built-in categories, one-time upgrade of older households
   hlc.rs          HLC validation, server HLC clock for REST writes
@@ -68,8 +70,8 @@ server/crates/tasky-server/src/
   web.rs          the embedded web client at /, browser live auth
 build.rs          embeds web/dist with the `web` feature
 migrations/       SQLite schema
-tests/            auth, API token, REST, sync, live, recipe import and OpenAPI integration tests
-tests/fixtures/  trimmed recipe pages for the import tests
+tests/            auth, API token, REST, sync, live, recipe import, receipt scanning and OpenAPI integration tests
+tests/fixtures/  trimmed recipe pages; a sample receipt with its ground truth and saved OpenRouter answers
 ```
 
 ## Web client

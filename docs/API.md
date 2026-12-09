@@ -85,7 +85,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | `POST /tokens` | device | `CreateApiTokenRequest` → `CreateApiTokenResponse` (see [API tokens](#api-tokens)) |
 | `GET /tokens` | device | → `[ApiToken]` (your API tokens) |
 | `DELETE /tokens/{id}` | device | → 204 (own API tokens only) |
-| `GET /households/{hid}` | member | → `HouseholdDetails` (name + members) |
+| `GET /households/{hid}` | member | → `HouseholdDetails` (name, members, `receipt_scanning`) |
 | `PATCH /households/{hid}` | member | `UpdateHouseholdRequest` → `HouseholdDetails` |
 | `POST /households/{hid}/invites` | member | (empty body) → `InviteResponse` |
 | `POST /households/{hid}/meal-shares` | member | `CreateMealShareRequest` → 201 `MealShareResponse` (see [Sharing meals](#sharing-meals)) |
@@ -94,8 +94,15 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | `GET /households/{hid}/live` | member | WebSocket upgrade, streams `LiveEvent` |
 | `/households/{hid}/meals`, `/items`, `/categories`, `/lists`, `/plan` | member | [REST API for scripts and LLMs](#rest-api-for-scripts-and-llms) |
 | `POST /recipes/parse` | ✓ | `ParseRecipeRequest` → `RecipeDraft` (see [Importing recipes](#importing-recipes); nothing is saved) |
+| `GET /households/{hid}/receipt-provider` | member | → `ReceiptProviderSettings` (see [Receipt scanning](#receipt-scanning)) |
+| `PUT /households/{hid}/receipt-provider` | owner, device | `UpdateReceiptProviderRequest` → `ReceiptProviderSettings` |
+| `DELETE /households/{hid}/receipt-provider` | owner, device | → 204 |
+| `GET /households/{hid}/receipt-provider/models` | owner | → `[ReceiptModel]` |
+| `POST /households/{hid}/receipt-provider/test` | owner | (empty body) → `ReceiptProviderTestResult` |
+| `POST /households/{hid}/receipts/parse` | member | JPEG body → `ReceiptDraft` (nothing is saved) |
 
-Every member can edit everything in their household. There are no per-entity permissions.
+Every member can edit everything in their household. There are no per-entity permissions. "owner" (only the
+receipt scanning setup) means the household's owner; other members get `403 forbidden`.
 "device" means a signed-in app session: API tokens get `403 forbidden` there, and on `PATCH /me`,
 `POST /me/password`, `POST /me/delete`, `POST /households/{hid}/invites`, and on `POST /auth/create-household` /
 `POST /auth/join` when sent with an API token.
@@ -485,6 +492,73 @@ echo "$DRAFT" | jq '{
 
 An LLM can do the review step in between: fix item names to match `GET /households/{hid}/items`, drop lines
 like "salt to taste", or fill in what the page didn't have.
+
+## Receipt scanning
+
+Members photograph a receipt and get its lines as a **draft** for the itemize screen; nothing is saved. The photo
+is read by a vision model through [OpenRouter](https://openrouter.ai), with the API key and model the household
+**owner** set up, so each household pays for its own scans (well under a cent each with the recommended models).
+`HouseholdDetails.receipt_scanning` says whether members can scan: the owner has set it up and the server has it
+enabled. Operators can turn it off for everyone (`TASKY_RECEIPT_SCANNING=false`); then every endpoint below
+answers `404 not_found` and `receipt_scanning` is `false`.
+
+**Setup (owner).** `GET /households/{hid}/receipt-provider/models` lists OpenRouter's models that accept images
+and support structured outputs (no `:free` variants): the recommended ones first (`anthropic/claude-haiku-5.5`,
+the default, then `google/gemini-3.5-flash-lite` and `qwen/qwen4-35b-a3b`), each with a `suggested_fallback`, then
+the rest by name, all with `cost_per_receipt_usd` (≈ 2,000 prompt + 1,500 completion tokens at the listed
+prices). Then:
+
+```sh
+curl -X PUT $API/households/$HH/receipt-provider -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"api_key": "sk-or-v1-…", "model": "anthropic/claude-haiku-5.5", "fallback_model": "google/gemini-3.5-flash-lite"}'
+# → {"configured": true, "model": "anthropic/claude-haiku-5.5", "fallback_model": "google/gemini-3.5-flash-lite", "key_hint": "sk-or-…dad"}
+curl -X POST $API/households/$HH/receipt-provider/test -H "$AUTH"
+# → {"ok": true, "lines_matched": 44, "lines_expected": 44, "seconds": 8.1}
+```
+
+`PUT` checks the key with OpenRouter (`422 provider_key_invalid`) and that both models exist
+(`422 model_unavailable`) and can read receipts (`400 validation`). Leave out `api_key` to change only the models.
+It needs the app (API tokens get `403 forbidden`), as does `DELETE`. The key is stored in plain text on the server
+and never sent back: `GET` (any member) shows only `key_hint`. `test` reads a sample receipt bundled with the
+server (44 lines with deposits and returns) and compares it with the known lines; `ok` means every line and the
+total are right. It costs one scan.
+
+**Scanning (members).** Send the photo as the body, JPEG, at most 4 MB (scale it to about 2,000 pixels on the
+long side):
+
+```sh
+curl -X POST $API/households/$HH/receipts/parse -H "$AUTH" -H 'Content-Type: image/jpeg' --data-binary @receipt.jpg
+```
+
+```json
+{
+  "merchant": "REWE", "date": "2026-11-28", "currency": "EUR", "total_minor": 9865,
+  "lines": [{"name": "STEAKHUEFTE", "amount_minor": 1016}, …, {"name": "LEERGUT EINWEG", "amount_minor": -125}],
+  "sum_mismatch_minor": null
+}
+```
+
+- Lines are in receipt order with the text as printed; deposits (PFAND) and returns or discounts (negative) are
+  lines of their own, lines of 0.00 are left out. Amounts are converted to minor units exactly.
+- `sum_mismatch_minor` is the sum of the lines minus the total when they differ: a hint that a line was misread
+  or missed. Show it; the user fixes the lines or the total.
+- `date` is `YYYY-MM-DD` or `null`; `currency` is the code on the receipt, `EUR` when there is none.
+- It takes a few seconds, up to about 3 minutes in the worst case (90 s per try, one retry). One scan at a time
+  per household (`409 busy`) and 30 per household and hour (`429 rate_limited`). Read-only API tokens can't scan.
+
+| Error | When | Show |
+|---|---|---|
+| `409 receipt_scanning_not_configured` | the owner hasn't set it up | ask the owner |
+| `413 payload_too_large`, `400 validation` | over 4 MB, or not a JPEG | |
+| `422 provider_key_invalid` | OpenRouter refuses the key | "The household's OpenRouter key is invalid" |
+| `422 provider_credits_exhausted` | no credits left on the key | "The household's OpenRouter credits are used up" |
+| `422 model_unavailable` | the model is gone | "The selected model is no longer available" |
+| `503 provider_unavailable` | rate limits, server errors or timeouts, also after one retry | "Receipt scanning is temporarily unavailable" |
+| `422 receipt_unreadable` | the answer isn't a receipt | "Couldn't read the receipt" |
+
+The server sends the request with `provider.data_collection = "deny"` (only providers that don't store or train on
+the data) and `require_parameters` (only providers that honour the JSON schema). The prompt and schema are those of
+`scripts/receipt-eval/eval.py`, which evaluates models on the test receipts.
 
 ## Sync protocol
 
