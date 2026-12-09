@@ -23,7 +23,9 @@ import androidx.test.core.app.ApplicationProvider
 import dev.tasky.android.api.Compatibility
 import dev.tasky.android.data.TaskyRepository
 import dev.tasky.android.data.db.CategoryRow
+import dev.tasky.android.data.db.MemberRow
 import dev.tasky.android.data.db.TaskyDatabase
+import dev.tasky.android.domain.LineInput
 import dev.tasky.android.domain.MealPlanning
 import dev.tasky.android.sync.Hlc
 import dev.tasky.android.sync.LocalStore
@@ -233,6 +235,32 @@ class ScreensTest {
         compose.onNode(hasText("Settle up") and hasClickAction()).performClick()
         waitFor("Ben pays Anna")
         compose.onNodeWithText("Other payment").assertExists()
+    }
+
+    /** Itemized expenses are marked in the list with each person's share, and balances follow the lines. */
+    @Test
+    fun itemizedExpensesShowTheirItemsAndShares() {
+        runBlocking {
+            db.queries().upsertMembers(
+                listOf(MemberRow("anna", "anna", "Anna", "owner", 1), MemberRow("ben", "ben", "Ben", "member", 2)),
+            )
+            // Wine for Ben, the rest (€30) shared: Anna €15, Ben €35.
+            repo.createExpense(
+                TaskyRepository.ExpenseInput(
+                    "Dinner", 5_000, "EUR", java.time.LocalDate.now().toString(), "anna", listOf("anna", "ben"),
+                    lines = listOf(
+                        LineInput(null, "Wine", 2_000, listOf("ben")),
+                        LineInput(null, "Bread", 400, listOf("anna", "ben")),
+                    ),
+                ),
+            )
+        }
+        val vm = ExpensesViewModel(repo, dev.tasky.android.data.SessionStore(ApplicationProvider.getApplicationContext(), PlainBox))
+        compose.setContent { TaskyTheme { ExpensesScreen(vm) } }
+        waitFor("2 items")
+        compose.onNodeWithText("Anna paid").assertExists()
+        compose.onNodeWithText("Anna €15.00 · Ben €35.00").assertExists()
+        compose.onNodeWithText("gets back €35.00").assertExists()
     }
 
     /**
