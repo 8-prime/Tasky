@@ -15,6 +15,7 @@ import {
   remainder,
   settleUp,
   shareOf,
+  splitShares,
   shares,
   spent,
   type Transfer,
@@ -41,8 +42,23 @@ describe('Expenses', () => {
     expect(obj(shares(2, ['a', 'b', 'c']))).toEqual({ a: 1, b: 1, c: 0 });
     expect(obj(shares(7, ['a', 'a']))).toEqual({ a: 7 });
     expect(shares(5, []).size).toBe(0);
-    expect(obj(shares(-7, ['c', 'a', 'b']))).toEqual({ a: -3, b: -2, c: -2 });
-    expect(Object.is(shares(-1, ['a', 'b']).get('b'), 0)).toBe(true);
+    // Negative: rounded down, then the leftover cents by ascending id.
+    expect(obj(shares(-7, ['c', 'a', 'b']))).toEqual({ a: -2, b: -2, c: -3 });
+    expect(Object.is(shares(-1, ['a', 'b']).get('a'), 0)).toBe(true);
+  });
+
+  it('rounds exactly even when the common denominator is beyond 2^53', () => {
+    const ids = Array.from({ length: 100 }, (_, i) => `m${String(i).padStart(3, '0')}`);
+    // Sizes 89..100: their lcm is far beyond Number.MAX_SAFE_INTEGER.
+    const lines = ids.slice(0, 12).map((_, i) => ({ amount_minor: 999_999_999_999 - i, split_among: ids.slice(0, 89 + i) }));
+    const amount = 12_000_000_000_000 + 1;
+    const got = splitShares(amount, ids, lines);
+    expect(got.size).toBe(100);
+    expect([...got.values()].every(Number.isSafeInteger)).toBe(true);
+    expect([...got.values()].reduce((x, y) => x + y, 0)).toBe(amount);
+    // m000..m088 are in every group, so their exact shares are equal and their shares differ by at most a cent.
+    const head = ids.slice(0, 89).map((m) => got.get(m)!);
+    expect(Math.max(...head) - Math.min(...head)).toBe(1);
   });
 
   it('nets payments against shares per currency', () => {
