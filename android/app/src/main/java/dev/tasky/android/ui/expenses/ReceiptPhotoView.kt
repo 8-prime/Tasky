@@ -56,7 +56,8 @@ object PhotoZoom {
     fun clamp(offset: Offset, scale: Float, size: IntSize): Offset {
         val mx = maxOffset(scale, size.width.toFloat())
         val my = maxOffset(scale, size.height.toFloat())
-        return Offset(offset.x.coerceIn(-mx, mx), offset.y.coerceIn(-my, my))
+        // `+ 0f` turns -0 into 0.
+        return Offset(offset.x.coerceIn(-mx, mx) + 0f, offset.y.coerceIn(-my, my) + 0f)
     }
 
     /**

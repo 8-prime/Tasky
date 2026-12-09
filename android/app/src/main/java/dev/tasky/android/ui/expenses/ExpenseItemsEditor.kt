@@ -90,7 +90,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -274,7 +274,8 @@ internal fun ItemsEditor(
                 },
             ) { padding ->
                 val shownPhoto = photo?.takeIf { showPhoto }
-                val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+                val window = LocalWindowInfo.current.containerSize
+                val landscape = window.width > window.height
                 val list: @Composable (Modifier, PaddingValues) -> Unit = { listModifier, listPadding -> LazyColumn(
                     state = listState,
                     modifier = listModifier,

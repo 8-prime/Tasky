@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -58,7 +59,6 @@ import dev.tasky.android.ui.components.ConfirmDialog
 import dev.tasky.android.ui.receiptErrorMessage
 import dev.tasky.api.ReceiptModel
 import dev.tasky.api.ReceiptProviderTestResult
-import java.util.Locale
 
 /** `≈ $0.0043 per receipt`, `price unknown` or `free`. */
 @Composable
@@ -70,7 +70,7 @@ internal fun costText(usd: Double?): String = when {
 
 @Composable
 private fun testResultText(r: ReceiptProviderTestResult): String {
-    val seconds = String.format(Locale.getDefault(), "%.1f", r.seconds)
+    val seconds = String.format(LocalConfiguration.current.locales[0], "%.1f", r.seconds)
     return stringResource(if (r.ok) R.string.receipts_test_ok else R.string.receipts_test_mistakes, r.lines_matched, r.lines_expected, seconds)
 }
 

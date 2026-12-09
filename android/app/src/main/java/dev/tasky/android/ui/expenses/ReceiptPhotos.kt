@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.media.ExifInterface
 import android.net.Uri
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import dev.tasky.android.domain.Receipts
 import dev.tasky.android.ui.ReceiptPhotoException
 import kotlinx.coroutines.Dispatchers
@@ -43,8 +44,8 @@ object ReceiptPhotos {
         try {
             val resolver = context.contentResolver
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                ?: throw ReceiptPhotoException()
+            // With inJustDecodeBounds the decoder returns null and only fills in the size.
+            (resolver.openInputStream(source) ?: throw ReceiptPhotoException()).use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ReceiptPhotoException()
             val options = BitmapFactory.Options().apply { inSampleSize = Receipts.sampleSize(bounds.outWidth, bounds.outHeight) }
             val decoded = resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) }
@@ -79,7 +80,7 @@ object ReceiptPhotos {
         val turned = rotation % 180 != 0
         val (w, h) = if (turned) bitmap.height to bitmap.width else bitmap.width to bitmap.height
         val (outW, outH) = Receipts.fitSize(w, h)
-        val result = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val result = createBitmap(outW, outH)
         val canvas = Canvas(result)
         canvas.drawColor(Color.WHITE)
         val matrix = Matrix().apply {
