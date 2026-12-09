@@ -83,6 +83,18 @@ import dev.tasky.android.domain.LineInput
 import dev.tasky.android.domain.Money
 import dev.tasky.android.ui.components.AdjustResizeForIme
 import java.util.UUID
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.HideImage
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import java.io.File
 
 /*
  * The "Itemize" part of the expense editor: receipt lines with name, price and the people who
@@ -192,12 +204,17 @@ internal fun ItemsEditor(
     /** Line to focus when the editor opens (a new one). */
     initialFocus: String?,
     onDone: () -> Unit,
+    /** A scanned receipt's photo, shown above (or, in landscape, beside) the lines to compare them. */
+    photo: File? = null,
+    /** Items minus total while a scan's lines don't add up ([Receipts.mismatch]). */
+    mismatch: Long? = null,
 ) {
     val code = currency.trim().uppercase()
     val parsed = parseLines(lines, code)
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     var pending by remember { mutableStateOf(initialFocus?.let { it to Field.Name }) }
+    var showPhoto by rememberSaveable { mutableStateOf(true) }
     // The household's members, plus anyone a line names who isn't a member any more.
     fun people(l: LineDraft) = s.memberIds + l.split.filter { it !in s.memberIds }
     val newSplit = s.memberIds.filter { it in split }.ifEmpty { s.memberIds }
@@ -234,21 +251,34 @@ internal fun ItemsEditor(
                                 )
                             }
                         },
-                        actions = { TextButton(onClick = onDone) { Text(stringResource(R.string.action_done)) } },
+                        actions = {
+                            if (photo != null) {
+                                IconButton(onClick = { showPhoto = !showPhoto }) {
+                                    Icon(
+                                        if (showPhoto) Icons.Filled.HideImage else Icons.Filled.Image,
+                                        stringResource(if (showPhoto) R.string.scan_hide_photo else R.string.scan_show_photo),
+                                    )
+                                }
+                            }
+                            TextButton(onClick = onDone) { Text(stringResource(R.string.action_done)) }
+                        },
                     )
                 },
                 bottomBar = {
                     Surface(tonalElevation = 3.dp) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (mismatch != null && Money.isValidCode(code)) MismatchWarning(mismatch, code)
                             ItemsSummary(s, code, amountMinor, split, parsed.valid)
                         }
                     }
                 },
             ) { padding ->
-                LazyColumn(
+                val shownPhoto = photo?.takeIf { showPhoto }
+                val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+                val list: @Composable (Modifier, PaddingValues) -> Unit = { listModifier, listPadding -> LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp),
+                    modifier = listModifier,
+                    contentPadding = listPadding,
                 ) {
                     itemsIndexed(lines, key = { _, l -> l.key }) { i, l ->
                         LineRow(
@@ -291,8 +321,48 @@ internal fun ItemsEditor(
                             )
                         }
                     }
+                } }
+                val listPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp, top = 8.dp)
+                when {
+                    shownPhoto == null -> list(
+                        Modifier.fillMaxSize(),
+                        PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp),
+                    )
+                    landscape -> Row(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+                        ReceiptPhotoView(shownPhoto, Modifier.weight(0.45f).fillMaxHeight())
+                        list(Modifier.weight(0.55f).fillMaxHeight(), listPadding)
+                    }
+                    else -> Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+                        ReceiptPhotoView(shownPhoto, Modifier.fillMaxWidth().weight(0.42f))
+                        list(Modifier.fillMaxWidth().weight(0.58f), listPadding)
+                    }
                 }
             }
+        }
+    }
+}
+
+/** "Check the items." while a scanned receipt's lines don't add up to its total ([difference] = items − total). */
+@Composable
+internal fun MismatchWarning(difference: Long, currency: String, modifier: Modifier = Modifier) {
+    val by = Money.format(kotlin.math.abs(difference), currency)
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(4.dp).fillMaxHeight().background(MaterialTheme.colorScheme.error))
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(stringResource(R.string.scan_mismatch_title)) }
+                    append(" ")
+                    append(stringResource(if (difference > 0) R.string.scan_mismatch_more else R.string.scan_mismatch_less, by))
+                },
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
     }
 }

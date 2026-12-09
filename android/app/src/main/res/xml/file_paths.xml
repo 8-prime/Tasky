@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="recipes" path="recipes/" />
+    <!-- Receipt photos taken with the camera app when the document scanner is missing. -->
+    <cache-path name="receipts" path="receipts/" />
 </paths>

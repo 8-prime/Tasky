@@ -237,7 +237,7 @@ fun MainScaffold(container: AppContainer, sharedUrl: MutableStateFlow<String?> =
                 MealEditScreen(viewModel { MealEditViewModel(container.repository, route.mealId, container.undo) }) { nav.popBackStack() }
             }
             composable<ExpensesRoute> {
-                ExpensesScreen(viewModel { ExpensesViewModel(container.repository, container.sessions, container.undo) })
+                ExpensesScreen(viewModel { ExpensesViewModel(container.repository, container.sessions, container.undo, container.receiptScanning) })
             }
             composable<HouseholdRoute> {
                 HouseholdScreen(
