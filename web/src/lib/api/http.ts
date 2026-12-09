@@ -49,6 +49,14 @@ export function toJson(value: unknown): string {
   return JSON.stringify(value, (_k, v) => (v === undefined ? null : v));
 }
 
+/** A request body sent as is instead of as JSON. */
+class RawBody {
+  constructor(
+    readonly blob: Blob,
+    readonly contentType: string,
+  ) {}
+}
+
 export interface ApiHooks {
   /** The session token was refused (401 unauthorized): sign out. */
   onUnauthorized?: () => void;
@@ -112,24 +120,38 @@ export class Api {
     return (await this.send('GET', path, undefined, true)).blob();
   }
 
+  /** Sends [body] as is (e.g. a receipt photo) and reads a JSON answer. [signal] cancels it. */
+  async upload<T>(path: string, body: Blob, contentType: string, signal?: AbortSignal): Promise<T> {
+    await this.ensureCompatible();
+    const text = await (await this.send('POST', path, new RawBody(body, contentType), true, signal)).text();
+    return (text ? parseJson<T>(text) : undefined) as T;
+  }
+
   private async raw<T>(method: string, path: string, body: unknown, auth: boolean): Promise<T> {
     const text = await (await this.send(method, path, body, auth)).text();
     return (text ? parseJson<T>(text) : undefined) as T;
   }
 
-  /** Sends the request; a non-2xx answer throws an `ApiError`. */
-  private async send(method: string, path: string, body: unknown, auth: boolean): Promise<Response> {
+  /**
+   * Sends the request: [body] as JSON, or a `RawBody` as is. A non-2xx answer throws an
+   * `ApiError`; a cancelled one rethrows the `AbortError`.
+   */
+  private async send(method: string, path: string, body: unknown, auth: boolean, signal?: AbortSignal): Promise<Response> {
     const headers: Record<string, string> = { [API_VERSION_HEADER]: String(API_VERSION) };
-    if (body !== undefined) headers['content-type'] = 'application/json';
+    const raw = body instanceof RawBody ? body : undefined;
+    if (raw) headers['content-type'] = raw.contentType;
+    else if (body !== undefined) headers['content-type'] = 'application/json';
     if (auth && this.token) headers.authorization = `Bearer ${this.token}`;
     let response: Response;
     try {
       response = await this.fetchImpl(this.base + path, {
         method,
         headers,
-        body: body === undefined ? undefined : toJson(body),
+        body: raw ? raw.blob : body === undefined ? undefined : toJson(body),
+        signal,
       });
     } catch (e) {
+      if (signal?.aborted) throw e;
       throw new ApiError(0, undefined, `Can’t reach the server (${e instanceof Error ? e.message : String(e)}).`);
     }
     this.observeHeaders(response.headers);
