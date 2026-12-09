@@ -77,6 +77,42 @@ describe('Api', () => {
     expect(signedOut).toBe(1);
   });
 
+  it('uploads a photo as is and reads the JSON answer', async () => {
+    const { calls, fetchImpl } = server({
+      '/server-info': () => versioned(info(5, 5)),
+      '/households/h/receipts/parse': () => versioned('{"currency":"EUR","total_minor":100,"lines":[],"merchant":null}'),
+    });
+    const api = new Api({}, '/api/v1', fetchImpl);
+    api.token = 'tsk_s_abc';
+    const photo = new Blob(['jpeg'], { type: 'image/jpeg' });
+    expect(await api.upload('/households/h/receipts/parse', photo, 'image/jpeg')).toEqual({ currency: 'EUR', total_minor: 100, lines: [] });
+    const { init } = calls[1];
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(photo);
+    const headers = init.headers as Record<string, string>;
+    expect(headers['content-type']).toBe('image/jpeg');
+    expect(headers.authorization).toBe('Bearer tsk_s_abc');
+  });
+
+  it('reports upload errors with their code, and cancelling as such', async () => {
+    const { fetchImpl } = server({
+      '/server-info': () => versioned(info(5, 5)),
+      '/bad': () => versioned(JSON.stringify({ error: 'provider_credits_exhausted', message: 'no credits' }), 422),
+    });
+    const api = new Api({}, '/api/v1', fetchImpl);
+    await expect(api.upload('/bad', new Blob(['x']), 'image/jpeg')).rejects.toMatchObject({ status: 422, code: ErrorCode.ProviderCreditsExhausted });
+
+    const abort = new AbortController();
+    const hanging = new Api({}, '/api/v1', (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/server-info')) return versioned(info(5, 5));
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    }) as typeof fetch);
+    const pending = hanging.upload('/slow', new Blob(['x']), 'image/jpeg', abort.signal);
+    await Promise.resolve();
+    setTimeout(() => abort.abort(), 0);
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('maps null and undefined between the wire and the generated types', () => {
     expect(parseJson<{ a?: string; b: number }>('{"a":null,"b":1}')).toEqual({ b: 1 });
     expect(toJson({ type: 'unit', value: undefined })).toBe('{"type":"unit","value":null}');
