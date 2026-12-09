@@ -31,17 +31,16 @@ pub type MinorUnits = i64;
 /// - 2: categories and stores.
 /// - 3: recipes (steps, times, image, tags, course, cuisine, diets, difficulty, ingredient sections)
 /// - 4: meal sharing between households (`/meal-shares`). Additive: apps speaking 3 still work.
-/// - 5: itemized expenses (`expense_line`, `ExpenseLineField`). Additive for now: apps speaking 3
-///   still work until the apps can itemize (#38).
+/// - 5: itemized expenses (`expense_line`, `ExpenseLineField`). Apps before 5 must update: they
+///   would split itemized expenses equally.
 pub const API_VERSION: i32 = 5;
 
 /// Oldest app API version this server still accepts. Requests from older apps are refused
 /// with `426 client_outdated`, so the app can tell its user to update.
-/// 3, because older apps can't decode the recipe field changes (`MealField::Steps` etc.).
-/// Goes to 5 with the Android itemize PR (#38): apps before 5 can't decode or ignore
-/// `expense_line`s and would split itemized expenses equally, showing wrong balances. Until then
-/// no released app creates lines, so apps speaking 3 keep working.
-pub const MIN_CLIENT_API_VERSION: i32 = 3;
+/// 5, because apps before 5 can't decode or ignore `expense_line`s and would split itemized
+/// expenses equally, showing balances that differ from everyone else's (3 was needed for the
+/// recipe field changes, `MealField::Steps` etc.).
+pub const MIN_CLIENT_API_VERSION: i32 = 5;
 
 /// Request header carrying the API version the app speaks. Requests without it count as
 /// version 1 (apps from before the header existed), except requests with an API token, for which
