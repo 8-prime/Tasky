@@ -30,19 +30,6 @@ fun scanAvailability(receiptScanning: Boolean, online: Boolean): ScanAvailabilit
     else -> ScanAvailability.Ready
 }
 
-/** How a receipt photo is taken. */
-enum class CaptureMethod {
-    /** ML Kit's document scanner (Google Play services): crops and straightens the receipt. */
-    DocumentScanner,
-
-    /** The system photo picker or the camera app: devices without Play services, or when the scanner failed. */
-    PhotoOrCamera,
-}
-
-/** The document scanner when Play services are there and it hasn't failed on this device yet. */
-fun captureMethod(playServicesAvailable: Boolean, scannerFailed: Boolean): CaptureMethod =
-    if (playServicesAvailable && !scannerFailed) CaptureMethod.DocumentScanner else CaptureMethod.PhotoOrCamera
-
 sealed interface ScanPhase {
     data object Idle : ScanPhase
     /** Scaling the photo. */

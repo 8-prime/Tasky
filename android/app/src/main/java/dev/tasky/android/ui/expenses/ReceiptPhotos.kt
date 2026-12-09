@@ -20,7 +20,7 @@ import java.util.UUID
 
 /**
  * Receipt photos in app storage (`cache/receipts/`): the scaled JPEG that is uploaded and shown
- * while reviewing, and the camera app's full-size photo when the document scanner isn't available.
+ * while reviewing, and the camera app's full-size photo.
  * They only live while one expense is being entered.
  */
 object ReceiptPhotos {
@@ -38,7 +38,7 @@ object ReceiptPhotos {
     /**
      * The photo at [source] upright, scaled to [Receipts.MAX_EDGE] on its long edge and saved as a JPEG
      * of [Receipts.JPEG_QUALITY]. Throws [ReceiptPhotoException] if it can't be read as an image.
-     * Temporary files of the capture (the camera's photo, the scanner's page) are deleted afterwards.
+     * Temporary files of the capture (the camera's photo) are deleted afterwards.
      */
     suspend fun prepare(context: Context, source: Uri): File = withContext(Dispatchers.IO) {
         try {
@@ -101,7 +101,7 @@ object ReceiptPhotos {
         else -> 0
     }
 
-    /** The camera's photo (our FileProvider) or the scanner's page (a file in our cache) is no longer needed. */
+    /** The camera's photo (a file in our cache, or its FileProvider URI) is no longer needed. */
     private fun deleteIfTemporary(context: Context, source: Uri) {
         runCatching {
             val file = when (source.scheme) {

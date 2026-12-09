@@ -121,14 +121,13 @@ class ReceiptScreensTest {
         waitFor("Scanning needs a connection to the server")
     }
 
-    /** Robolectric has no Google Play services: the photo comes from the camera app or the photo picker. */
     @Test
-    fun withoutPlayServicesScanningOffersCameraAndPhotoPicker() {
+    fun scanningOffersCameraAndPhotoPicker() {
         signIn(receiptScanning = true)
         showExpenses(expensesVm())
         waitFor("No expenses yet")
         compose.onNodeWithContentDescription("Scan receipt").performClick()
-        waitFor("The document scanner isn’t available on this device")
+        waitFor("Take a photo of the receipt, flat and well lit, or choose one.")
         compose.onNodeWithText("Take a photo").assertExists()
         compose.onNodeWithText("Choose a photo").assertExists()
     }

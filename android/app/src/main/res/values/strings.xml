@@ -546,7 +546,7 @@
     <string name="scan_zoom_in">Zoom in</string>
     <string name="scan_zoom_out">Zoom out</string>
     <string name="scan_source_title">Scan receipt</string>
-    <string name="scan_source_help">The document scanner isn’t available on this device. Take a photo of the receipt, flat and well lit, or choose one.</string>
+    <string name="scan_source_help">Take a photo of the receipt, flat and well lit, or choose one.</string>
     <string name="scan_source_camera">Take a photo</string>
     <string name="scan_source_picker">Choose a photo</string>
     <string name="scan_no_camera">No camera app was found. Choose a photo instead.</string>

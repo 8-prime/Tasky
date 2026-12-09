@@ -48,13 +48,6 @@ class ReceiptScanTest {
     }
 
     @Test
-    fun withoutPlayServicesOrAfterTheScannerFailedThePhotoComesFromTheCameraOrPicker() {
-        assertEquals(CaptureMethod.DocumentScanner, captureMethod(playServicesAvailable = true, scannerFailed = false))
-        assertEquals(CaptureMethod.PhotoOrCamera, captureMethod(playServicesAvailable = false, scannerFailed = false))
-        assertEquals(CaptureMethod.PhotoOrCamera, captureMethod(playServicesAvailable = true, scannerFailed = true))
-    }
-
-    @Test
     fun zoomedPhotoStaysInsideItsBoxAndZoomsAroundTheFinger() {
         val box = IntSize(400, 800)
         assertEquals(Offset.Zero, PhotoZoom.clamp(Offset(50f, -30f), 1f, box))

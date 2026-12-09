@@ -157,9 +157,6 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
-    // Receipt scanning: crops and straightens the photo. Needs Google Play services; the app falls back to
-    // the photo picker or the camera app without them (see ui/expenses/ReceiptCapture.kt).
-    implementation(libs.mlkit.document.scanner)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
