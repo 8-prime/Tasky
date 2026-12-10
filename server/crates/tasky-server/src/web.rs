@@ -92,8 +92,10 @@ fn cache_control(path: &str) -> &'static str {
 
 // Meal pictures are links to other sites (the server stores no images), so images may come
 // from anywhere; they're requested without a referrer (`referrerpolicy="no-referrer"`).
+// `blob:` is for the receipt photo shown next to a scanned receipt's items (an object URL of
+// the picked file; it never leaves the browser except for the scan request).
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-                   img-src 'self' data: https: http:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
+                   img-src 'self' data: blob: https: http:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
                    frame-ancestors 'none'";
 
 /// Fallback for every request no route matched.

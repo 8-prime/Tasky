@@ -267,6 +267,7 @@ async fn demo_seed_creates_and_resets_the_review_account() {
     };
     assert_eq!(count(EntityKind::List), 3);
     assert_eq!(count(EntityKind::Expense), 4);
+    assert_eq!(count(EntityKind::ExpenseLine), 3);
     assert!(count(EntityKind::PlanEntry) > 0);
 
     // Seeding again starts over: old sessions end, one demo household remains, others are untouched.

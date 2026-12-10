@@ -2,6 +2,7 @@ import type {
   CategoryData,
   ContributionData,
   ExpenseData,
+  ExpenseLineData,
   ItemData,
   ListData,
   ListEntryData,
@@ -24,3 +25,4 @@ export type MealRow = Row<MealData>;
 export type MealIngredientRow = Row<MealIngredientData>;
 export type PlanEntryRow = Row<PlanEntryData>;
 export type ExpenseRow = Row<ExpenseData>;
+export type ExpenseLineRow = Row<ExpenseLineData>;

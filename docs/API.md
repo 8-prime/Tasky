@@ -44,6 +44,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | 2 | Categories and stores; version headers and `client_outdated`. |
 | 3 | Recipes: steps, prep/cook times, image, tags, course, cuisine, diets, difficulty on `meal`; `section` on `meal_ingredient`. Apps before 3 can't decode the new field changes, so the server refuses them. |
 | 4 | Meal sharing (`/households/{hid}/meal-shares`). Only new endpoints: apps speaking 3 keep working and needn't bump, and the app and web client still send 3. |
+| 5 | Itemized expenses: the `expense_line` entity (`set_expense_line`). The minimum client version is 5: an older app would split itemized expenses equally and show wrong balances, so the server refuses apps below 5. The web client and the Android app send 5 and need a server with 5. |
 
 - **App → server:** every request carries `X-Tasky-Api-Version`. A missing header counts as version 1.
   Requests below the server's `MIN_CLIENT_API_VERSION` get `426 client_outdated` (except `GET /server-info`
@@ -84,7 +85,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | `POST /tokens` | device | `CreateApiTokenRequest` → `CreateApiTokenResponse` (see [API tokens](#api-tokens)) |
 | `GET /tokens` | device | → `[ApiToken]` (your API tokens) |
 | `DELETE /tokens/{id}` | device | → 204 (own API tokens only) |
-| `GET /households/{hid}` | member | → `HouseholdDetails` (name + members) |
+| `GET /households/{hid}` | member | → `HouseholdDetails` (name, members, `receipt_scanning`) |
 | `PATCH /households/{hid}` | member | `UpdateHouseholdRequest` → `HouseholdDetails` |
 | `POST /households/{hid}/invites` | member | (empty body) → `InviteResponse` |
 | `POST /households/{hid}/meal-shares` | member | `CreateMealShareRequest` → 201 `MealShareResponse` (see [Sharing meals](#sharing-meals)) |
@@ -93,8 +94,15 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | `GET /households/{hid}/live` | member | WebSocket upgrade, streams `LiveEvent` |
 | `/households/{hid}/meals`, `/items`, `/categories`, `/lists`, `/plan` | member | [REST API for scripts and LLMs](#rest-api-for-scripts-and-llms) |
 | `POST /recipes/parse` | ✓ | `ParseRecipeRequest` → `RecipeDraft` (see [Importing recipes](#importing-recipes); nothing is saved) |
+| `GET /households/{hid}/receipt-provider` | member | → `ReceiptProviderSettings` (see [Receipt scanning](#receipt-scanning)) |
+| `PUT /households/{hid}/receipt-provider` | owner, device | `UpdateReceiptProviderRequest` → `ReceiptProviderSettings` |
+| `DELETE /households/{hid}/receipt-provider` | owner, device | → 204 |
+| `GET /households/{hid}/receipt-provider/models` | owner | → `[ReceiptModel]` |
+| `POST /households/{hid}/receipt-provider/test` | owner | (empty body) → `ReceiptProviderTestResult` |
+| `POST /households/{hid}/receipts/parse` | member | JPEG body → `ReceiptDraft` (nothing is saved) |
 
-Every member can edit everything in their household. There are no per-entity permissions.
+Every member can edit everything in their household. There are no per-entity permissions. "owner" (only the
+receipt scanning setup) means the household's owner; other members get `403 forbidden`.
 "device" means a signed-in app session: API tokens get `403 forbidden` there, and on `PATCH /me`,
 `POST /me/password`, `POST /me/delete`, `POST /households/{hid}/invites`, and on `POST /auth/create-household` /
 `POST /auth/join` when sent with an API token.
@@ -183,6 +191,7 @@ that is unknown or expired, or whose meal was deleted, gets `404 invalid_share_c
 | `meal_ingredient` | `meal_id`, `item_id`, `amount?`, `unit?`, `note?`, `section?` | Ingredients of a meal. `section` groups them ("Dough"). |
 | `plan_entry` | `date` (`YYYY-MM-DD`), `slot` (`breakfast`/`lunch`/`dinner`), `owner_user_id?`, `meal_id?`, `free_text?`, `servings?`, `note?` | `owner_user_id = null` means a household meal. Needs `meal_id` or `free_text`. |
 | `expense` | `description`, `amount_minor`, `currency`, `date`, `paid_by`, `split_among`, `category?`, `note?`, `kind?` (`expense`/`settlement`) | One entry of the expense book. Money is an integer in the currency's minor unit (cents). A missing `kind` means `expense`; it's set on create and can't be changed. |
+| `expense_line` | `expense_id`, `name`, `amount_minor`, `split_among`, `position` | One line of an itemized expense (e.g. one article on a receipt), shared by its own `split_among`; see "Expenses". `amount_minor` is in the expense's currency and negative for returns, deposit refunds and discounts. Lines are shown by ascending `position`, ties broken by id. `expense_id` is set on create (there's no `set_expense_line / expense_id`). Settlements have no lines. |
 
 Validation limits:
 - **Names:** 1–200 characters, and not blank.
@@ -197,7 +206,8 @@ Validation limits:
 - **Amount:** finite, 0 to 1e9.
 - **Servings:** 1–1000.
 - **Expenses:** `description` 1–200 characters and not blank; `amount_minor` 1 to 10¹²; `currency` exactly three uppercase letters (ISO 4217); `split_among` 1–100 members without duplicates. A settlement has exactly one entry in `split_among`, and it isn't `paid_by`.
-- **References:** must point to an entity of the right kind in the same household. `owner_user_id`, `paid_by` and everyone in `split_among` must be members.
+- **Expense lines:** `name` 1–200 characters and not blank; `amount_minor` not 0, at most 10¹² either way; `split_among` 1–100 members without duplicates (they needn't be in the expense's `split_among`); `expense_id` an expense that isn't a settlement. The lines' sum isn't checked against the expense: the rest may be negative.
+- **References:** must point to an entity of the right kind in the same household. `owner_user_id`, `paid_by` and everyone in `split_among` (of an expense or a line) must be members.
 
 ### Shopping list semantics (computed on the client)
 
@@ -279,15 +289,38 @@ A **list line** is `(list_id, item_id)`. Its contributions are all `contribution
 
 The server only stores entries; balances are derived from them. Every client must use these exact integer rules so all phones show the same numbers, to the cent.
 
-- **Shares:** an entry's `amount_minor` is split equally between the distinct ids in `split_among`. Sort the ids ascending (as strings); each gets `amount / n`, and the first `amount % n` of them get one more. Shares always add up to the amount.
-  Example: 1000 between `c`, `a`, `b` → `a` 334, `b` 333, `c` 333.
-- **Balances** are kept per `currency` and never converted. For each entry, `paid_by` gets `+amount_minor` and each person in `split_among` gets `−share`. Positive means the household owes them; the balances of a currency sum to zero.
+- **Shares of an entry:** its lines are the live `expense_line`s with its `expense_id` (none for an entry that
+  isn't itemized, and none for settlements).
+  1. The remainder is `amount_minor − Σ line amount_minor`. It may be zero or negative (e.g. a discount on the
+     whole receipt); without lines it's the whole amount.
+  2. The groups are every line (its `amount_minor`, its `split_among`) and the remainder (the remainder, the
+     entry's `split_among`), skipping the remainder if it's 0. Members of a line needn't be in the entry's
+     `split_among`. The members are everyone in the entry's or any line's `split_among`.
+  3. A member's exact share is the sum of `amount / |members of the group|` over the groups they're in. Compute it
+     in integers: `D` = lcm of the groups' sizes, `N(m)` = Σ `amount · D / size` over m's groups. `D · amount` can
+     exceed 2⁵³, so use arbitrary-precision (`BigInt`) or overflow-checked integers.
+  4. Round **once per entry**, not per line (otherwise the odd cents of many lines all land on the same person):
+     `f(m) = floor(N(m) / D)` towards −∞ and `r(m) = N(m) − f(m)·D`. The `k = amount_minor − Σ f(m)` members
+     with the largest `r(m)` get `f(m) + 1`, ties broken by ascending id (as strings); the others get `f(m)`.
+     `0 ≤ k <` number of members, the shares add up to `amount_minor`, and each is within a cent of exact.
+  5. An entry member without lines can end up with a share of 0, or below 0 when the remainder is negative.
+
+  Without lines this is the plain equal split: each of the `n` people gets `amount_minor / n`, and the first
+  `amount_minor % n` by ascending id get one more. Example: 1000 between `c`, `a`, `b` → `a` 334, `b` 333, `c` 333.
+
+  The cases in `docs/fixtures/expense-line-split.json` pin this down; every client must pass them.
+- **Balances** are kept per `currency` and never converted. For each entry, `paid_by` gets `+amount_minor` and each person with a share gets `−share`. Positive means the household owes them; the balances of a currency sum to zero.
 - **Settlements** (`kind = settlement`): `paid_by` paid `split_among[0]` back. They use the same balance rule, which is what moves debts back to zero, but they don't count as spending.
 - **"The whole household"** is stored as the list of members at the time of entry, not as a flag, so people who join later don't owe old bills.
 - **Suggested repayments** (optional, for a "settle up" screen): repeatedly let the member who owes most pay the member who is owed most, `min` of the two amounts, breaking ties by id.
 - **Spending** for a period: the sum of `amount_minor` of non-settlement entries in it, per currency.
+- **Deleting an entry:** also delete its lines, in the same batch (undo writes the entry back first, then its
+  lines). A line whose expense is deleted or unknown, e.g. one added on a device that was offline at the time, is
+  accepted by the server but ignored for display and balances.
 - **Editing a settlement's people:** the server validates after every op, so swapping payer and recipient can't be done field by field (the intermediate state pays someone back to themselves). Delete the entry and create a new one instead.
 - **Compatibility:** apps from before expenses can't decode `expense` entities. Update all phones together with the server.
+  Lines came with API version 5, and the server requires 5: an older app would ignore lines, split an itemized
+  entry equally and show different balances.
 
 ## REST API for scripts and LLMs
 
@@ -466,6 +499,73 @@ echo "$DRAFT" | jq '{
 An LLM can do the review step in between: fix item names to match `GET /households/{hid}/items`, drop lines
 like "salt to taste", or fill in what the page didn't have.
 
+## Receipt scanning
+
+Members photograph a receipt and get its lines as a **draft** for the itemize screen; nothing is saved. The photo
+is read by a vision model through [OpenRouter](https://openrouter.ai), with the API key and model the household
+**owner** set up, so each household pays for its own scans (well under a cent each with the recommended models).
+`HouseholdDetails.receipt_scanning` says whether members can scan: the owner has set it up and the server has it
+enabled. Operators can turn it off for everyone (`TASKY_RECEIPT_SCANNING=false`); then every endpoint below
+answers `404 not_found` and `receipt_scanning` is `false`.
+
+**Setup (owner).** `GET /households/{hid}/receipt-provider/models` lists OpenRouter's models that accept images
+and support structured outputs (no `:free` variants): the recommended ones first (`anthropic/claude-haiku-5.5`,
+the default, then `google/gemini-3.5-flash-lite` and `qwen/qwen4-35b-a3b`), each with a `suggested_fallback`, then
+the rest by name, all with `cost_per_receipt_usd` (≈ 2,000 prompt + 1,500 completion tokens at the listed
+prices). Then:
+
+```sh
+curl -X PUT $API/households/$HH/receipt-provider -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"api_key": "sk-or-v1-…", "model": "anthropic/claude-haiku-5.5", "fallback_model": "google/gemini-3.5-flash-lite"}'
+# → {"configured": true, "model": "anthropic/claude-haiku-5.5", "fallback_model": "google/gemini-3.5-flash-lite", "key_hint": "sk-or-…dad"}
+curl -X POST $API/households/$HH/receipt-provider/test -H "$AUTH"
+# → {"ok": true, "lines_matched": 44, "lines_expected": 44, "seconds": 8.1}
+```
+
+`PUT` checks the key with OpenRouter (`422 provider_key_invalid`) and that both models exist
+(`422 model_unavailable`) and can read receipts (`400 validation`). Leave out `api_key` to change only the models.
+It needs the app (API tokens get `403 forbidden`), as does `DELETE`. The key is stored in plain text on the server
+and never sent back: `GET` (any member) shows only `key_hint`. `test` reads a sample receipt bundled with the
+server (44 lines with deposits and returns) and compares it with the known lines; `ok` means every line and the
+total are right. It costs one scan.
+
+**Scanning (members).** Send the photo as the body, JPEG, at most 4 MB (scale it to about 2,000 pixels on the
+long side):
+
+```sh
+curl -X POST $API/households/$HH/receipts/parse -H "$AUTH" -H 'Content-Type: image/jpeg' --data-binary @receipt.jpg
+```
+
+```json
+{
+  "merchant": "REWE", "date": "2026-11-28", "currency": "EUR", "total_minor": 9865,
+  "lines": [{"name": "STEAKHUEFTE", "amount_minor": 1016}, …, {"name": "LEERGUT EINWEG", "amount_minor": -125}],
+  "sum_mismatch_minor": null
+}
+```
+
+- Lines are in receipt order with the text as printed; deposits (PFAND) and returns or discounts (negative) are
+  lines of their own, lines of 0.00 are left out. Amounts are converted to minor units exactly.
+- `sum_mismatch_minor` is the sum of the lines minus the total when they differ: a hint that a line was misread
+  or missed. Show it; the user fixes the lines or the total.
+- `date` is `YYYY-MM-DD` or `null`; `currency` is the code on the receipt, `EUR` when there is none.
+- It takes a few seconds, up to about 3 minutes in the worst case (90 s per try, one retry). One scan at a time
+  per household (`409 busy`) and 30 per household and hour (`429 rate_limited`). Read-only API tokens can't scan.
+
+| Error | When | Show |
+|---|---|---|
+| `409 receipt_scanning_not_configured` | the owner hasn't set it up | ask the owner |
+| `413 payload_too_large`, `400 validation` | over 4 MB, or not a JPEG | |
+| `422 provider_key_invalid` | OpenRouter refuses the key | "The household's OpenRouter key is invalid" |
+| `422 provider_credits_exhausted` | no credits left on the key | "The household's OpenRouter credits are used up" |
+| `422 model_unavailable` | the model is gone | "The selected model is no longer available" |
+| `503 provider_unavailable` | rate limits, server errors or timeouts, also after one retry | "Receipt scanning is temporarily unavailable" |
+| `422 receipt_unreadable` | the answer isn't a receipt | "Couldn't read the receipt" |
+
+The server sends the request with `provider.data_collection = "deny"` (only providers that don't store or train on
+the data) and `require_parameters` (only providers that honour the JSON schema). The prompt and schema are those of
+`scripts/receipt-eval/eval.py`, which evaluates models on the test receipts.
+
 ## Sync protocol
 
 Design goals:
@@ -499,6 +599,7 @@ An op changes one entity:
 | `set_category` | `name` | The `key` can't be changed. |
 | `set_store` | `name`, `category_order` | `category_order` is replaced as a whole. |
 | `set_expense` | `description`, `amount_minor`, `currency`, `date`, `paid_by`, `split_among`, `category`, `note` | `split_among` is replaced as a whole. |
+| `set_expense_line` | `name`, `amount_minor`, `split_among`, `position` | `split_among` is replaced as a whole. `expense_id` can't be changed. |
 
 To clear an optional field, send `"value": null`.
 

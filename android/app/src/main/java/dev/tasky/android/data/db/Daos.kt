@@ -18,6 +18,7 @@ interface EntityDao {
     @Query("SELECT * FROM expenses WHERE id = :id") suspend fun expense(id: String): ExpenseRow?
     @Query("SELECT * FROM categories WHERE id = :id") suspend fun category(id: String): CategoryRow?
     @Query("SELECT * FROM stores WHERE id = :id") suspend fun store(id: String): StoreRow?
+    @Query("SELECT * FROM expense_lines WHERE id = :id") suspend fun expenseLine(id: String): ExpenseLineRow?
 
     @Upsert suspend fun upsert(row: ItemRow)
     @Upsert suspend fun upsert(row: ListRow)
@@ -29,6 +30,7 @@ interface EntityDao {
     @Upsert suspend fun upsert(row: ExpenseRow)
     @Upsert suspend fun upsert(row: CategoryRow)
     @Upsert suspend fun upsert(row: StoreRow)
+    @Upsert suspend fun upsert(row: ExpenseLineRow)
 
     @Query("DELETE FROM items WHERE id = :id") suspend fun deleteItem(id: String)
     @Query("DELETE FROM lists WHERE id = :id") suspend fun deleteList(id: String)
@@ -40,6 +42,7 @@ interface EntityDao {
     @Query("DELETE FROM expenses WHERE id = :id") suspend fun deleteExpense(id: String)
     @Query("DELETE FROM categories WHERE id = :id") suspend fun deleteCategory(id: String)
     @Query("DELETE FROM stores WHERE id = :id") suspend fun deleteStore(id: String)
+    @Query("DELETE FROM expense_lines WHERE id = :id") suspend fun deleteExpenseLine(id: String)
 
     @Query("DELETE FROM items") suspend fun clearItems()
     @Query("DELETE FROM lists") suspend fun clearLists()
@@ -51,6 +54,7 @@ interface EntityDao {
     @Query("DELETE FROM expenses") suspend fun clearExpenses()
     @Query("DELETE FROM categories") suspend fun clearCategories()
     @Query("DELETE FROM stores") suspend fun clearStores()
+    @Query("DELETE FROM expense_lines") suspend fun clearExpenseLines()
 
     @Query("UPDATE contributions SET itemId = :target WHERE itemId = :alias")
     suspend fun remapContributionItems(alias: String, target: String)
@@ -139,6 +143,22 @@ interface QueryDao {
 
     @Query("SELECT * FROM expenses ORDER BY date DESC, id DESC") fun expenses(): Flow<List<ExpenseRow>>
     @Query("SELECT currency FROM expenses ORDER BY date DESC, id DESC LIMIT 1") suspend fun lastCurrency(): String?
+
+    /**
+     * Lines of live, non-settlement expenses in display order. Lines of a deleted or unknown
+     * expense (e.g. added on a device that was offline at the time) are ignored.
+     */
+    @Query(
+        "SELECT l.* FROM expense_lines l JOIN expenses e ON e.id = l.expenseId " +
+            "WHERE e.kind != 'settlement' ORDER BY l.expenseId, l.position, l.id",
+    )
+    fun expenseLines(): Flow<List<ExpenseLineRow>>
+
+    @Query(
+        "SELECT l.* FROM expense_lines l JOIN expenses e ON e.id = l.expenseId " +
+            "WHERE l.expenseId = :expenseId AND e.kind != 'settlement' ORDER BY l.position, l.id",
+    )
+    suspend fun linesOfNow(expenseId: String): List<ExpenseLineRow>
 
     @Query("SELECT * FROM categories") fun categories(): Flow<List<CategoryRow>>
     @Query("SELECT * FROM categories") suspend fun categoriesNow(): List<CategoryRow>

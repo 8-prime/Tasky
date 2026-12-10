@@ -31,12 +31,16 @@ pub type MinorUnits = i64;
 /// - 2: categories and stores.
 /// - 3: recipes (steps, times, image, tags, course, cuisine, diets, difficulty, ingredient sections)
 /// - 4: meal sharing between households (`/meal-shares`). Additive: apps speaking 3 still work.
-pub const API_VERSION: i32 = 4;
+/// - 5: itemized expenses (`expense_line`, `ExpenseLineField`). Apps before 5 must update: they
+///   would split itemized expenses equally.
+pub const API_VERSION: i32 = 5;
 
 /// Oldest app API version this server still accepts. Requests from older apps are refused
 /// with `426 client_outdated`, so the app can tell its user to update.
-/// 3, because older apps can't decode the recipe field changes (`MealField::Steps` etc.).
-pub const MIN_CLIENT_API_VERSION: i32 = 3;
+/// 5, because apps before 5 can't decode or ignore `expense_line`s and would split itemized
+/// expenses equally, showing balances that differ from everyone else's (3 was needed for the
+/// recipe field changes, `MealField::Steps` etc.).
+pub const MIN_CLIENT_API_VERSION: i32 = 5;
 
 /// Request header carrying the API version the app speaks. Requests without it count as
 /// version 1 (apps from before the header existed), except requests with an API token, for which
@@ -130,6 +134,28 @@ pub enum ErrorCode {
     /// Meal sharing: the share code is unknown or expired, or the shared meal was deleted
     /// (HTTP 404).
     InvalidShareCode,
+    /// Receipt scanning: the household owner hasn't set up an OpenRouter key and model yet
+    /// (HTTP 409).
+    ReceiptScanningNotConfigured,
+    /// Receipt scanning: OpenRouter refused the household's API key (HTTP 422).
+    ProviderKeyInvalid,
+    /// Receipt scanning: the household's OpenRouter credits are used up (HTTP 422).
+    ProviderCreditsExhausted,
+    /// Receipt scanning: the selected model doesn't exist (any more) on OpenRouter (HTTP 422).
+    ModelUnavailable,
+    /// Receipt scanning: OpenRouter or the model provider is busy or down, or timed out, also
+    /// after a retry (HTTP 503). Try again later.
+    ProviderUnavailable,
+    /// Receipt scanning: the model's answer couldn't be read as a receipt (HTTP 422).
+    ReceiptUnreadable,
+    /// Something of the same kind is already running, e.g. another receipt of the household is
+    /// being read (HTTP 409). Try again when it's done.
+    Busy,
+    /// Too many requests of this kind for now, e.g. receipt scans per household and hour
+    /// (HTTP 429).
+    RateLimited,
+    /// The request body is larger than the endpoint accepts (HTTP 413).
+    PayloadTooLarge,
 }
 
 // ───────────────────────────── Server ─────────────────────────────
@@ -356,6 +382,10 @@ pub struct Member {
 pub struct HouseholdDetails {
     pub household: Household,
     pub members: Vec<Member>,
+    /// Members can scan receipts (`POST /households/{household_id}/receipts/parse`): the
+    /// owner has set up a receipt provider and the server has receipt scanning enabled.
+    #[serde(default)]
+    pub receipt_scanning: bool,
 }
 
 /// `PATCH /api/v1/households/{household_id}`
@@ -434,6 +464,7 @@ pub enum EntityKind {
     Expense,
     Category,
     Store,
+    ExpenseLine,
 }
 
 impl EntityKind {
@@ -449,6 +480,7 @@ impl EntityKind {
             EntityKind::Expense => "expense",
             EntityKind::Category => "category",
             EntityKind::Store => "store",
+            EntityKind::ExpenseLine => "expense_line",
         }
     }
 
@@ -464,6 +496,7 @@ impl EntityKind {
             "expense" => EntityKind::Expense,
             "category" => EntityKind::Category,
             "store" => EntityKind::Store,
+            "expense_line" => EntityKind::ExpenseLine,
             _ => return None,
         })
     }
@@ -707,7 +740,9 @@ pub enum ExpenseKind {
 ///
 /// Balances follow from the entries alone: `paid_by` is credited `amount_minor`, and each
 /// member of `split_among` is debited an equal share (see docs/API.md for the exact rounding).
-/// A settlement uses the same rule, which is why it moves debt back.
+/// A settlement uses the same rule, which is why it moves debt back. An itemized expense has
+/// `expense_line`s: each line is shared by its own members, and only the rest of the amount is
+/// split among `split_among` (see `ExpenseLineData`).
 #[typeshare]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -733,6 +768,31 @@ pub struct ExpenseData {
     pub kind: Option<ExpenseKind>,
 }
 
+/// One line of an itemized expense, e.g. one article on a receipt. Settlements have no lines.
+///
+/// Each line's `amount_minor` is split equally among the line's `split_among`; whatever the
+/// lines don't cover (the expense's `amount_minor` minus the sum of its lines, which may be
+/// negative) is split among the expense's `split_among`. The exact rules and rounding are in
+/// docs/API.md and `docs/fixtures/expense-line-split.json`.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExpenseLineData {
+    /// The expense this line belongs to. Set on create; can't be changed later.
+    pub expense_id: Uuid,
+    /// What it was, e.g. "Shampoo". 1–200 characters.
+    pub name: String,
+    /// Price in minor units of the expense's currency. Not zero; negative for returns,
+    /// bottle deposit refunds and discounts.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    pub amount_minor: MinorUnits,
+    /// Members who share this line equally. Not empty, no duplicates. They needn't be in the
+    /// expense's `split_among`.
+    pub split_among: Vec<Uuid>,
+    /// Display order within the expense, ascending; ties are broken by line ID.
+    pub position: i32,
+}
+
 /// Full data of a synced entity, tagged by kind:
 /// `{"type": "item", "value": {"name": "Milk", ...}}`.
 #[typeshare]
@@ -750,6 +810,7 @@ pub enum EntityData {
     Expense(ExpenseData),
     Category(CategoryData),
     Store(StoreData),
+    ExpenseLine(ExpenseLineData),
 }
 
 impl EntityData {
@@ -765,6 +826,7 @@ impl EntityData {
             EntityData::Expense(_) => EntityKind::Expense,
             EntityData::Category(_) => EntityKind::Category,
             EntityData::Store(_) => EntityKind::Store,
+            EntityData::ExpenseLine(_) => EntityKind::ExpenseLine,
         }
     }
 }
@@ -899,6 +961,19 @@ pub enum ExpenseField {
     Note(Option<String>),
 }
 
+/// There's no `expense_id` variant: a line stays with its expense.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum ExpenseLineField {
+    Name(String),
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    AmountMinor(MinorUnits),
+    SplitAmong(Vec<Uuid>),
+    Position(i32),
+}
+
 // ───────────────────────────── Sync protocol ─────────────────────────────
 
 /// What an op does to its entity.
@@ -923,6 +998,7 @@ pub enum OpAction {
     SetExpense(ExpenseField),
     SetCategory(CategoryField),
     SetStore(StoreField),
+    SetExpenseLine(ExpenseLineField),
 }
 
 /// A single change made by a client. Applying an op twice has no extra effect,
@@ -1147,4 +1223,140 @@ pub struct IngredientDraft {
     pub note: Option<String>,
     /// Ingredient group from a heading line like "For the sauce:".
     pub section: Option<String>,
+}
+
+// ───────────────────────────── Receipt scanning ─────────────────────────────
+
+/// `GET /api/v1/households/{household_id}/receipt-provider`: the household's receipt
+/// scanning setup. The API key itself never leaves the server.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "configured": true,
+    "model": "anthropic/claude-haiku-5.5",
+    "fallback_model": "google/gemini-3.5-flash-lite",
+    "key_hint": "sk-or-…dad"
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptProviderSettings {
+    /// An OpenRouter key and model are set up.
+    pub configured: bool,
+    /// OpenRouter model ID, e.g. `anthropic/claude-haiku-5.5`. Null when not configured.
+    pub model: Option<String>,
+    /// Model OpenRouter tries when the first one fails.
+    pub fallback_model: Option<String>,
+    /// The start and end of the key, e.g. `sk-or-…dad`, to recognize it.
+    pub key_hint: Option<String>,
+}
+
+/// `PUT /api/v1/households/{household_id}/receipt-provider` (owner only).
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "api_key": "sk-or-v1-…",
+    "model": "anthropic/claude-haiku-5.5",
+    "fallback_model": "google/gemini-3.5-flash-lite"
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct UpdateReceiptProviderRequest {
+    /// OpenRouter API key. Leave it out to keep the stored one (e.g. to change only the model).
+    #[serde(default)]
+    pub api_key: Option<String>,
+    /// OpenRouter model ID. Must accept images and support structured outputs.
+    pub model: String,
+    /// Optional second model, tried by OpenRouter when the first one fails.
+    #[serde(default)]
+    pub fallback_model: Option<String>,
+}
+
+/// A model for reading receipts, from `GET /api/v1/households/{household_id}/receipt-provider/models`.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "id": "anthropic/claude-haiku-5.5",
+    "name": "Anthropic: Claude Haiku 5.5",
+    "recommended": true,
+    "suggested_fallback": "google/gemini-3.5-flash-lite",
+    "cost_per_receipt_usd": 0.0095
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptModel {
+    /// OpenRouter model ID.
+    pub id: String,
+    /// Display name from OpenRouter.
+    pub name: String,
+    /// Read the test receipts reliably in Tasky's evaluation. Recommended models come first,
+    /// the default one first of all.
+    pub recommended: bool,
+    /// For recommended models: a good fallback model (the next recommended one).
+    pub suggested_fallback: Option<String>,
+    /// Estimated cost of reading one receipt in US dollars (about 2,000 prompt and 1,500
+    /// completion tokens at OpenRouter's listed prices). Null if OpenRouter lists no prices.
+    pub cost_per_receipt_usd: Option<f64>,
+}
+
+/// `POST /api/v1/households/{household_id}/receipt-provider/test`: the bundled sample receipt
+/// read with the household's settings.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "ok": true, "lines_matched": 44, "lines_expected": 44, "seconds": 8.1
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptProviderTestResult {
+    /// Every line (name and amount) and the total were read right.
+    pub ok: bool,
+    /// Lines of the sample receipt read right (same amount, similar name).
+    pub lines_matched: i32,
+    pub lines_expected: i32,
+    /// How long the model took.
+    pub seconds: f64,
+}
+
+/// A receipt read from a photo (`POST /api/v1/households/{household_id}/receipts/parse`),
+/// for the user to review. Nothing is saved: the client shows it in the itemize screen and
+/// saves an expense with lines as usual.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "merchant": "REWE",
+    "date": "2026-11-28",
+    "currency": "EUR",
+    "total_minor": 1291,
+    "lines": [
+        {"name": "STEAKHUEFTE", "amount_minor": 1016},
+        {"name": "PFAND 0,25 EURO", "amount_minor": 25},
+        {"name": "LEERGUT EINWEG", "amount_minor": -125}
+    ],
+    "sum_mismatch_minor": -375
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptDraft {
+    /// Shop name, if the model read one.
+    pub merchant: Option<String>,
+    /// Purchase date `YYYY-MM-DD`, when legible.
+    pub date: Option<String>,
+    /// ISO 4217 code (uppercase) as read from the receipt; `EUR` when it shows none.
+    pub currency: String,
+    /// The final amount paid, in minor units of `currency`.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    pub total_minor: MinorUnits,
+    /// Priced lines in receipt order. Lines of 0.00 are left out. Names are 1–200 characters.
+    pub lines: Vec<ReceiptDraftLine>,
+    /// Sum of the lines minus the total, when they differ: a hint that a line was misread or
+    /// missed. Null when they match.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i64>))]
+    pub sum_mismatch_minor: Option<MinorUnits>,
+}
+
+/// One line of a [`ReceiptDraft`].
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptDraftLine {
+    /// Item text as printed.
+    pub name: String,
+    /// Line total in minor units; negative for returns, deposit refunds and discounts. Not 0.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    pub amount_minor: MinorUnits,
 }

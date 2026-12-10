@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import dev.tasky.android.domain.LineAmount
 
 // Visible state: what the UI reads. Always equals the last known server state (ServerEntityRow)
 // with the pending outbox ops applied on top.
@@ -150,6 +151,24 @@ data class ExpenseRow(
 ) {
     val participants: List<String> get() = splitAmong.split(',').filter { it.isNotEmpty() }
     val isSettlement get() = kind == EXPENSE_SETTLEMENT
+}
+
+/**
+ * One line of an itemized expense (e.g. one article on a receipt), shared by its own people.
+ * Money is in minor units of the expense's currency; negative for returns and discounts.
+ * Lines are shown by ascending [position], ties broken by id.
+ */
+@Entity(tableName = "expense_lines", indices = [Index("expenseId")])
+data class ExpenseLineRow(
+    @PrimaryKey val id: String,
+    val expenseId: String,
+    val name: String,
+    override val amountMinor: Long,
+    /** Member ids sharing this line, comma-separated (UUIDs never contain commas). */
+    val splitAmong: String,
+    val position: Int,
+) : LineAmount {
+    override val participants: List<String> get() = splitAmong.split(',').filter { it.isNotEmpty() }
 }
 
 const val EXPENSE_REGULAR = "expense"

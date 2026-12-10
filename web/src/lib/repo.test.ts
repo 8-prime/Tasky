@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { RecipeDifficulty } from './api/tasky-api';
+import { RecipeDifficulty, type OpAction } from './api/tasky-api';
 import { snapshot } from './data';
+import { balances, type LineInput } from './domain/expenses';
 import { draftFromMeal, emptyDraft, newKey } from './domain/recipe';
+import type { ExpenseLineRow } from './domain/rows';
 import { Repository } from './repo';
 import { Hlc } from './sync/hlc';
 import { LocalStore } from './sync/localStore';
@@ -100,5 +102,91 @@ describe('Repository: grocery list entries', () => {
     outbox();
     repo.updateContribution(only(listId)[0], 6, '', undefined);
     expect(outbox()).toEqual([]);
+  });
+});
+
+describe('Repository: itemized expenses', () => {
+  let store: LocalStore;
+  let repo: Repository;
+  const db = () => snapshot(store);
+  const outbox = () => store.takeBatch(10_000).map((r) => r.op);
+  const describeOp = (a: OpAction) => (a.type === 'create' ? `create ${a.value.type}` : a.type === 'delete' ? `delete ${a.value}` : `${a.type} ${a.value.type}`);
+  const input = (lines: LineInput[]) => ({
+    description: 'Shop',
+    amountMinor: 4250,
+    currency: 'EUR',
+    date: '2026-12-01',
+    paidBy: 'a',
+    splitAmong: ['a', 'b'],
+    lines,
+  });
+  const asInput = (l: ExpenseLineRow): LineInput => ({ id: l.id, name: l.name, amountMinor: l.amount_minor, splitAmong: l.split_among });
+
+  beforeEach(() => {
+    store = new LocalStore(() => 'a');
+    repo = new Repository(store, new Hlc('t'), () => {});
+  });
+
+  it('creates an expense with its lines in one batch', () => {
+    const id = repo.createExpense(
+      input([
+        { name: 'Shampoo', amountMinor: 399, splitAmong: ['b'] },
+        { name: 'Deposit return', amountMinor: -25, splitAmong: ['a', 'b'] },
+      ]),
+    );
+    expect(outbox().map((o) => describeOp(o.action))).toEqual(['create expense', 'create expense_line', 'create expense_line']);
+    expect(db().linesOf(id).map((l) => [l.name, l.amount_minor, l.position, l.expense_id])).toEqual([
+      ['Shampoo', 399, 0, id],
+      ['Deposit return', -25, 1, id],
+    ]);
+  });
+
+  it('keeps concurrent edits to different lines', () => {
+    const id = repo.createExpense(input([{ name: 'Milk', amountMinor: 100, splitAmong: ['a'] }, { name: 'Soap', amountMinor: 300, splitAmong: ['b'] }]));
+    const expense = db().expenses[0];
+    const base = db().linesOf(id);
+    outbox();
+    // Two dialogs opened on the same lines; the first saves a new name for Milk.
+    repo.updateExpense(expense, input([{ ...asInput(base[0]), name: 'Oat milk' }, asInput(base[1])]), base);
+    const first = outbox();
+    expect(first.map((o) => [o.entity_id, describeOp(o.action)])).toEqual([[base[0].id, 'set_expense_line name']]);
+    // The second only changes Soap's amount, so it doesn't write Milk back.
+    repo.updateExpense(expense, input([asInput(base[0]), { ...asInput(base[1]), amountMinor: 350 }]), base);
+    expect(outbox().map((o) => [o.entity_id, describeOp(o.action)])).toEqual([[base[1].id, 'set_expense_line amount_minor']]);
+    expect(db().linesOf(id).map((l) => [l.name, l.amount_minor])).toEqual([
+      ['Oat milk', 100],
+      ['Soap', 350],
+    ]);
+  });
+
+  it('goes back to an equal split when every line is removed', () => {
+    const id = repo.createExpense(input([{ name: 'Milk', amountMinor: 100, splitAmong: ['a'] }]));
+    const base = db().linesOf(id);
+    repo.updateExpense(db().expenses[0], input([]), base);
+    expect(db().linesOf(id)).toEqual([]);
+    expect(Object.fromEntries(balances(db().expenses, db().linesOf).get('EUR')!)).toEqual({ a: 2125, b: -2125 });
+  });
+
+  it('deletes lines with their expense and undoes expense first', () => {
+    const id = repo.createExpense(input([{ name: 'Milk', amountMinor: 100, splitAmong: ['a'] }, { name: 'Soap', amountMinor: 300, splitAmong: ['b'] }]));
+    outbox();
+    const undo = repo.deleteExpense(id)!;
+    expect(outbox().map((o) => describeOp(o.action))).toEqual(['delete expense_line', 'delete expense_line', 'delete expense']);
+    expect(db().expenses).toEqual([]);
+    repo.undo(undo);
+    expect(outbox().map((o) => describeOp(o.action))).toEqual(['create expense', 'create expense_line', 'create expense_line']);
+    expect(db().linesOf(id).map((l) => l.name)).toEqual(['Milk', 'Soap']);
+  });
+
+  it('ignores lines whose expense is gone', () => {
+    const id = repo.createExpense(input([]));
+    repo.deleteExpense(id);
+    // A line written to the deleted expense, e.g. by a device that was offline.
+    store.commit([
+      { entity_id: 'l', hlc: '1', action: { type: 'create', value: { type: 'expense_line', value: { expense_id: id, name: 'x', amount_minor: 5, split_among: ['b'], position: 0 } } } },
+    ]);
+    expect(store.get('l')?.type).toBe('expense_line');
+    expect(db().linesByExpense.size).toBe(0);
+    expect(db().linesOf(id)).toEqual([]);
   });
 });

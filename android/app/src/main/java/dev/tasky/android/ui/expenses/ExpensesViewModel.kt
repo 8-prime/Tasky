@@ -1,10 +1,12 @@
 package dev.tasky.android.ui.expenses
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tasky.android.R
 import dev.tasky.android.data.SessionStore
 import dev.tasky.android.data.TaskyRepository
+import dev.tasky.android.data.db.ExpenseLineRow
 import dev.tasky.android.data.db.ExpenseRow
 import dev.tasky.android.data.db.MemberRow
 import dev.tasky.android.domain.Expenses
@@ -12,6 +14,7 @@ import dev.tasky.android.domain.Money
 import dev.tasky.android.domain.Transfer
 import dev.tasky.android.ui.UndoController
 import dev.tasky.android.ui.UndoMessage
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -45,10 +48,19 @@ data class ExpensesState(
     val defaultCurrency: String = Money.localCurrency(),
     /** Categories used before, most used first. */
     val categories: List<String> = emptyList(),
+    /** Lines of itemized expenses by expense id, in display order. */
+    val lines: Map<String, List<ExpenseLineRow>> = emptyMap(),
 ) {
     private val names = members.associate { it.userId to it.displayName }
     fun name(userId: String): String? = names[userId]
     val memberIds: List<String> get() = members.map { it.userId }
+    fun linesOf(expenseId: String): List<ExpenseLineRow> = lines[expenseId].orEmpty()
+
+    /** Members in household order, then anyone else by id. */
+    fun inMemberOrder(users: Collection<String>): List<String> {
+        val ids = memberIds
+        return users.sortedWith(compareBy<String> { ids.indexOf(it).let { i -> if (i < 0) ids.size else i } }.thenBy { it })
+    }
     val isEmpty get() = loaded && months.isEmpty()
 }
 
@@ -56,14 +68,42 @@ class ExpensesViewModel(
     private val repo: TaskyRepository,
     private val sessions: SessionStore,
     private val undo: UndoController = UndoController(repo),
+    /** Receipt scanning; null where it isn't offered (tests, screenshots). */
+    receipts: ReceiptScanDeps? = null,
 ) : ViewModel() {
-    val state: StateFlow<ExpensesState> = combine(repo.queries.expenses(), repo.queries.members()) { expenses, members ->
-        build(expenses, members, sessions.current?.userId)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ExpensesState())
+    private val scanner = receipts?.let { ReceiptScanner(viewModelScope, it) }
 
-    fun save(existing: ExpenseRow?, input: TaskyRepository.ExpenseInput) = viewModelScope.launch {
-        if (existing == null) repo.createExpense(input) else repo.updateExpense(existing, input)
+    /** The receipt scan of the new expense being entered. */
+    val scan: StateFlow<ReceiptScanState> = scanner?.state ?: MutableStateFlow(ReceiptScanState())
+
+    val scanAvailability: StateFlow<ScanAvailability> =
+        if (receipts == null) {
+            MutableStateFlow(ScanAvailability.Hidden)
+        } else {
+            combine(sessions.session, receipts.online) { s, online -> scanAvailability(s?.receiptScanning == true, online) }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, scanAvailability(sessions.current?.receiptScanning == true, receipts.online.value))
+        }
+
+    fun scanReceipt(photo: Uri) = scanner?.scan(photo)
+    fun cancelScan() = scanner?.cancel()
+
+    /** The new expense was saved or abandoned: its receipt photo goes. */
+    fun discardScan() = scanner?.discard()
+
+    override fun onCleared() {
+        scanner?.discard()
     }
+
+    val state: StateFlow<ExpensesState> =
+        combine(repo.queries.expenses(), repo.queries.members(), repo.queries.expenseLines()) { expenses, members, lines ->
+            build(expenses, members, sessions.current?.userId, lines)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ExpensesState())
+
+    /** [baseLines]: the expense's lines as the editor opened, so only what was changed there is sent. */
+    fun save(existing: ExpenseRow?, input: TaskyRepository.ExpenseInput, baseLines: List<ExpenseLineRow> = emptyList()) =
+        viewModelScope.launch {
+            if (existing == null) repo.createExpense(input) else repo.updateExpense(existing, input, baseLines)
+        }
 
     fun recordSettlement(existing: ExpenseRow?, from: String, to: String, amountMinor: Long, currency: String, date: String) =
         viewModelScope.launch {
@@ -84,15 +124,22 @@ class ExpensesViewModel(
 
     companion object {
         /** Expenses arrive newest first (by date, then creation). */
-        fun build(expenses: List<ExpenseRow>, members: List<MemberRow>, me: String?): ExpensesState {
+        fun build(
+            expenses: List<ExpenseRow>,
+            members: List<MemberRow>,
+            me: String?,
+            lines: List<ExpenseLineRow> = emptyList(),
+        ): ExpensesState {
             val memberIds = members.map { it.userId }
-            val balances = Expenses.balances(expenses).toSortedMap().map { (currency, book) ->
+            val byExpense = lines.groupBy { it.expenseId }
+            val linesOf = { id: String -> byExpense[id].orEmpty() }
+            val balances = Expenses.balances(expenses, linesOf).toSortedMap().map { (currency, book) ->
                 // Everyone in the household, plus anyone the entries mention who isn't a member here yet.
                 val people = (memberIds + book.keys.filter { it !in memberIds }).map { it to (book[it] ?: 0L) }
                 CurrencyBalances(currency, people, Expenses.settleUp(book, currency))
             }
             val months = expenses.groupBy { YearMonth.parse(it.date.take(7)) }.map { (month, es) ->
-                MonthGroup(month, Expenses.spent(es), me?.let { Expenses.shareOf(it, es) }.orEmpty(), es)
+                MonthGroup(month, Expenses.spent(es), me?.let { Expenses.shareOf(it, es, linesOf) }.orEmpty(), es)
             }
             val categories = expenses.mapNotNull { it.category?.trim()?.takeIf(String::isNotEmpty) }
                 .groupingBy { it }.eachCount().entries
@@ -106,6 +153,7 @@ class ExpensesViewModel(
                 myUserId = me,
                 defaultCurrency = expenses.firstOrNull()?.currency ?: Money.localCurrency(),
                 categories = categories,
+                lines = byExpense,
             )
         }
     }

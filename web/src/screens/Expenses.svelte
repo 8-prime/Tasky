@@ -4,21 +4,22 @@
   import { formatDay, formatMonth } from '../lib/domain/dates';
   import {
     balances as computeBalances,
+    expenseShares,
     formatAllMoney,
     formatMoney,
     isSettlement,
     localCurrency,
     settleUp,
     shareOf,
-    shares,
     spent,
     type Transfer,
   } from '../lib/domain/expenses';
-  import type { ExpenseRow } from '../lib/domain/rows';
+  import type { ExpenseLineRow, ExpenseRow } from '../lib/domain/rows';
   import ExpenseDialog from './expenses/ExpenseDialog.svelte';
   import SettlementDialog from './expenses/SettlementDialog.svelte';
 
   const expenses = $derived(app.db.expenses);
+  const linesOf = $derived(app.db.linesOf);
   const memberIds = $derived(app.members.map((m) => m.user_id));
   const defaultCurrency = $derived(expenses[0]?.currency ?? localCurrency());
   const categories = $derived.by(() => {
@@ -31,7 +32,7 @@
   });
 
   const balances = $derived(
-    [...computeBalances(expenses)]
+    [...computeBalances(expenses, linesOf)]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([currency, book]) => {
         // Everyone in the household, plus anyone the entries mention who isn't a member any more.
@@ -52,6 +53,17 @@
   });
 
   let editing = $state<ExpenseRow | 'new' | undefined>(undefined);
+  /** A receipt photo for the new expense, chosen with "Scan receipt". */
+  let scanFile = $state<File | undefined>(undefined);
+  let scanInput = $state<HTMLInputElement>();
+
+  function photoChosen(e: Event & { currentTarget: HTMLInputElement }) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    scanFile = file;
+    editing = 'new';
+  }
   let settling = $state<{ existing?: ExpenseRow; transfer?: Transfer } | undefined>(undefined);
 
   function open(e: ExpenseRow) {
@@ -59,9 +71,20 @@
     else editing = e;
   }
 
+  /** What each person owes for an itemized expense: `Alex €19.26 · Sam €23.24` (zero shares left out). */
+  function perPerson(e: ExpenseRow, lines: ExpenseLineRow[]): string {
+    const order = (u: string) => (memberIds.includes(u) ? memberIds.indexOf(u) : memberIds.length);
+    return [...expenseShares(e, lines)]
+      .filter(([, v]) => v !== 0)
+      .sort(([a], [b]) => order(a) - order(b))
+      .map(([u, v]) => `${app.name(u)} ${formatMoney(v, e.currency)}`)
+      .join(' · ');
+  }
+
   function summary(e: ExpenseRow): string {
     const payer = app.name(e.paid_by);
     if (isSettlement(e)) return `${payer} paid ${app.name(e.split_among[0])}`;
+    if (linesOf(e.id).length > 0) return `${payer} paid`;
     const everyone = memberIds.length > 0 && memberIds.every((m) => e.split_among.includes(m)) && e.split_among.length === memberIds.length;
     if (everyone) return `${payer} paid, shared by everyone`;
     if (e.split_among.length === 1) return `${payer} paid for ${app.name(e.split_among[0])}`;
@@ -73,6 +96,10 @@
   <div class="page-header">
     <h1>Expenses</h1>
     <button class="btn outlined" type="button" onclick={() => (settling = {})}><Icon name="swap" size={18} /> Record a payment</button>
+    {#if app.household?.receipt_scanning}
+      <input bind:this={scanInput} type="file" accept="image/*" capture="environment" hidden onchange={photoChosen} />
+      <button class="btn outlined" type="button" onclick={() => scanInput?.click()}><Icon name="image" size={18} /> Scan receipt</button>
+    {/if}
     <button class="btn filled" type="button" onclick={() => (editing = 'new')}><Icon name="plus" size={18} /> Add expense</button>
   </div>
 
@@ -118,7 +145,7 @@
 
       <div class="months">
         {#each months as m (m.month)}
-          {@const mine = app.me ? shareOf(app.me, m.items) : new Map()}
+          {@const mine = app.me ? shareOf(app.me, m.items, linesOf) : new Map()}
           <section>
             <div class="month-head">
               <h2>{formatMonth(m.month)}</h2>
@@ -130,7 +157,8 @@
             <ul class="card">
               {#each m.items as e (e.id)}
                 {@const settlement = isSettlement(e)}
-                {@const myShare = app.me && !settlement ? shares(e.amount_minor, e.split_among).get(app.me) : undefined}
+                {@const lines = linesOf(e.id)}
+                {@const myShare = app.me && !settlement ? expenseShares(e, lines).get(app.me) : undefined}
                 <li>
                   <button class="expense" type="button" onclick={() => open(e)}>
                     <span class="date muted small">{formatDay(e.date, { day: 'numeric', month: 'short' })}</span>
@@ -139,8 +167,10 @@
                         {#if settlement}<Icon name="swap" size={14} />{/if}
                         {settlement ? summary(e) : e.description}
                         {#if e.category}<span class="chip">{e.category}</span>{/if}
+                        {#if lines.length > 0}<span class="chip" title="Itemized"><Icon name="list" size={12} /> {lines.length} {lines.length === 1 ? 'item' : 'items'}</span>{/if}
                       </span>
                       {#if !settlement}<span class="muted small">{summary(e)}</span>{/if}
+                      {#if lines.length > 0}<span class="muted small">{perPerson(e, lines)}</span>{/if}
                     </span>
                     <span class="money">
                       <strong class:muted={settlement}>{formatMoney(e.amount_minor, e.currency)}</strong>
@@ -158,7 +188,13 @@
 </div>
 
 {#if editing}
-  <ExpenseDialog expense={editing === 'new' ? undefined : editing} {defaultCurrency} {categories} onclose={() => (editing = undefined)} />
+  <ExpenseDialog
+    expense={editing === 'new' ? undefined : editing}
+    {defaultCurrency}
+    {categories}
+    scan={editing === 'new' ? scanFile : undefined}
+    onclose={() => ((editing = undefined), (scanFile = undefined))}
+  />
 {/if}
 {#if settling}
   <SettlementDialog existing={settling.existing} transfer={settling.transfer} {defaultCurrency} onclose={() => (settling = undefined)} />

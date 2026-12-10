@@ -129,7 +129,8 @@ export type EntityData =
 	| { type: "list_entry", value: ListEntryData }
 	| { type: "expense", value: ExpenseData }
 	| { type: "category", value: CategoryData }
-	| { type: "store", value: StoreData };
+	| { type: "store", value: StoreData }
+	| { type: "expense_line", value: ExpenseLineData };
 
 /** Current state of a synced entity. */
 export interface Entity {
@@ -178,6 +179,36 @@ export enum ErrorCode {
 	 * (HTTP 404).
 	 */
 	InvalidShareCode = "invalid_share_code",
+	/**
+	 * Receipt scanning: the household owner hasn't set up an OpenRouter key and model yet
+	 * (HTTP 409).
+	 */
+	ReceiptScanningNotConfigured = "receipt_scanning_not_configured",
+	/** Receipt scanning: OpenRouter refused the household's API key (HTTP 422). */
+	ProviderKeyInvalid = "provider_key_invalid",
+	/** Receipt scanning: the household's OpenRouter credits are used up (HTTP 422). */
+	ProviderCreditsExhausted = "provider_credits_exhausted",
+	/** Receipt scanning: the selected model doesn't exist (any more) on OpenRouter (HTTP 422). */
+	ModelUnavailable = "model_unavailable",
+	/**
+	 * Receipt scanning: OpenRouter or the model provider is busy or down, or timed out, also
+	 * after a retry (HTTP 503). Try again later.
+	 */
+	ProviderUnavailable = "provider_unavailable",
+	/** Receipt scanning: the model's answer couldn't be read as a receipt (HTTP 422). */
+	ReceiptUnreadable = "receipt_unreadable",
+	/**
+	 * Something of the same kind is already running, e.g. another receipt of the household is
+	 * being read (HTTP 409). Try again when it's done.
+	 */
+	Busy = "busy",
+	/**
+	 * Too many requests of this kind for now, e.g. receipt scans per household and hour
+	 * (HTTP 429).
+	 */
+	RateLimited = "rate_limited",
+	/** The request body is larger than the endpoint accepts (HTTP 413). */
+	PayloadTooLarge = "payload_too_large",
 }
 
 /** Body of every non-2xx response. */
@@ -199,7 +230,9 @@ export enum ExpenseKind {
  * 
  * Balances follow from the entries alone: `paid_by` is credited `amount_minor`, and each
  * member of `split_among` is debited an equal share (see docs/API.md for the exact rounding).
- * A settlement uses the same rule, which is why it moves debt back.
+ * A settlement uses the same rule, which is why it moves debt back. An itemized expense has
+ * `expense_line`s: each line is shared by its own members, and only the rest of the amount is
+ * split among `split_among` (see `ExpenseLineData`).
  */
 export interface ExpenseData {
 	/** What it was for, e.g. "Rent" or "Weekly shop". */
@@ -224,6 +257,33 @@ export interface ExpenseData {
 	kind?: ExpenseKind;
 }
 
+/**
+ * One line of an itemized expense, e.g. one article on a receipt. Settlements have no lines.
+ * 
+ * Each line's `amount_minor` is split equally among the line's `split_among`; whatever the
+ * lines don't cover (the expense's `amount_minor` minus the sum of its lines, which may be
+ * negative) is split among the expense's `split_among`. The exact rules and rounding are in
+ * docs/API.md and `docs/fixtures/expense-line-split.json`.
+ */
+export interface ExpenseLineData {
+	/** The expense this line belongs to. Set on create; can't be changed later. */
+	expense_id: string;
+	/** What it was, e.g. "Shampoo". 1–200 characters. */
+	name: string;
+	/**
+	 * Price in minor units of the expense's currency. Not zero; negative for returns,
+	 * bottle deposit refunds and discounts.
+	 */
+	amount_minor: number;
+	/**
+	 * Members who share this line equally. Not empty, no duplicates. They needn't be in the
+	 * expense's `split_among`.
+	 */
+	split_among: string[];
+	/** Display order within the expense, ascending; ties are broken by line ID. */
+	position: number;
+}
+
 export enum Role {
 	Owner = "owner",
 	Member = "member",
@@ -241,6 +301,11 @@ export interface Member {
 export interface HouseholdDetails {
 	household: Household;
 	members: Member[];
+	/**
+	 * Members can scan receipts (`POST /households/{household_id}/receipts/parse`): the
+	 * owner has set up a receipt provider and the server has receipt scanning enabled.
+	 */
+	receipt_scanning?: boolean;
 }
 
 /**
@@ -469,7 +534,8 @@ export type OpAction =
 	| { type: "set_list_entry", value: ListEntryField }
 	| { type: "set_expense", value: ExpenseField }
 	| { type: "set_category", value: CategoryField }
-	| { type: "set_store", value: StoreField };
+	| { type: "set_store", value: StoreField }
+	| { type: "set_expense_line", value: ExpenseLineField };
 
 /**
  * A single change made by a client. Applying an op twice has no extra effect,
@@ -511,6 +577,86 @@ export interface PlanEntryData {
 	/** Servings to cook. Defaults to the household size (household meals) or 1 (personal). */
 	servings?: number;
 	note?: string;
+}
+
+/** One line of a [`ReceiptDraft`]. */
+export interface ReceiptDraftLine {
+	/** Item text as printed. */
+	name: string;
+	/** Line total in minor units; negative for returns, deposit refunds and discounts. Not 0. */
+	amount_minor: number;
+}
+
+/**
+ * A receipt read from a photo (`POST /api/v1/households/{household_id}/receipts/parse`),
+ * for the user to review. Nothing is saved: the client shows it in the itemize screen and
+ * saves an expense with lines as usual.
+ */
+export interface ReceiptDraft {
+	/** Shop name, if the model read one. */
+	merchant?: string;
+	/** Purchase date `YYYY-MM-DD`, when legible. */
+	date?: string;
+	/** ISO 4217 code (uppercase) as read from the receipt; `EUR` when it shows none. */
+	currency: string;
+	/** The final amount paid, in minor units of `currency`. */
+	total_minor: number;
+	/** Priced lines in receipt order. Lines of 0.00 are left out. Names are 1–200 characters. */
+	lines: ReceiptDraftLine[];
+	/**
+	 * Sum of the lines minus the total, when they differ: a hint that a line was misread or
+	 * missed. Null when they match.
+	 */
+	sum_mismatch_minor?: number;
+}
+
+/** A model for reading receipts, from `GET /api/v1/households/{household_id}/receipt-provider/models`. */
+export interface ReceiptModel {
+	/** OpenRouter model ID. */
+	id: string;
+	/** Display name from OpenRouter. */
+	name: string;
+	/**
+	 * Read the test receipts reliably in Tasky's evaluation. Recommended models come first,
+	 * the default one first of all.
+	 */
+	recommended: boolean;
+	/** For recommended models: a good fallback model (the next recommended one). */
+	suggested_fallback?: string;
+	/**
+	 * Estimated cost of reading one receipt in US dollars (about 2,000 prompt and 1,500
+	 * completion tokens at OpenRouter's listed prices). Null if OpenRouter lists no prices.
+	 */
+	cost_per_receipt_usd?: number;
+}
+
+/**
+ * `GET /api/v1/households/{household_id}/receipt-provider`: the household's receipt
+ * scanning setup. The API key itself never leaves the server.
+ */
+export interface ReceiptProviderSettings {
+	/** An OpenRouter key and model are set up. */
+	configured: boolean;
+	/** OpenRouter model ID, e.g. `anthropic/claude-haiku-5.5`. Null when not configured. */
+	model?: string;
+	/** Model OpenRouter tries when the first one fails. */
+	fallback_model?: string;
+	/** The start and end of the key, e.g. `sk-or-…dad`, to recognize it. */
+	key_hint?: string;
+}
+
+/**
+ * `POST /api/v1/households/{household_id}/receipt-provider/test`: the bundled sample receipt
+ * read with the household's settings.
+ */
+export interface ReceiptProviderTestResult {
+	/** Every line (name and amount) and the total were read right. */
+	ok: boolean;
+	/** Lines of the sample receipt read right (same amount, similar name). */
+	lines_matched: number;
+	lines_expected: number;
+	/** How long the model took. */
+	seconds: number;
 }
 
 /**
@@ -680,6 +826,16 @@ export interface UpdateMeRequest {
 	display_name: string;
 }
 
+/** `PUT /api/v1/households/{household_id}/receipt-provider` (owner only). */
+export interface UpdateReceiptProviderRequest {
+	/** OpenRouter API key. Leave it out to keep the stored one (e.g. to change only the model). */
+	api_key?: string;
+	/** OpenRouter model ID. Must accept images and support structured outputs. */
+	model: string;
+	/** Optional second model, tried by OpenRouter when the first one fails. */
+	fallback_model?: string;
+}
+
 export type CategoryField = 
 	| { type: "name", value: string };
 
@@ -703,6 +859,7 @@ export enum EntityKind {
 	Expense = "expense",
 	Category = "category",
 	Store = "store",
+	ExpenseLine = "expense_line",
 }
 
 export type ExpenseField = 
@@ -714,6 +871,13 @@ export type ExpenseField =
 	| { type: "split_among", value: string[] }
 	| { type: "category", value?: string }
 	| { type: "note", value?: string };
+
+/** There's no `expense_id` variant: a line stays with its expense. */
+export type ExpenseLineField = 
+	| { type: "name", value: string }
+	| { type: "amount_minor", value: number }
+	| { type: "split_among", value: string[] }
+	| { type: "position", value: number };
 
 export type ItemField = 
 	| { type: "name", value: string }

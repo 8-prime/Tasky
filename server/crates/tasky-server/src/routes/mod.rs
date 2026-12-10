@@ -8,13 +8,14 @@ pub(crate) mod tokens;
 
 use axum::{
     Json, Router,
+    extract::DefaultBodyLimit,
     http::header,
     response::IntoResponse,
     routing::{delete, get, post},
 };
 use tasky_api::{API_VERSION, MIN_CLIENT_API_VERSION, ServerInfo};
 
-use crate::{AppState, live, recipe_import, rest, util::now_ms, version, web};
+use crate::{AppState, live, receipts, recipe_import, rest, util::now_ms, version, web};
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
@@ -49,6 +50,24 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/households/{household_id}/meal-shares/redeem",
             post(meal_shares::redeem),
+        )
+        .route(
+            "/households/{household_id}/receipt-provider",
+            get(receipts::get_provider)
+                .put(receipts::put_provider)
+                .delete(receipts::delete_provider),
+        )
+        .route(
+            "/households/{household_id}/receipt-provider/models",
+            get(receipts::models),
+        )
+        .route(
+            "/households/{household_id}/receipt-provider/test",
+            post(receipts::test),
+        )
+        .route(
+            "/households/{household_id}/receipts/parse",
+            post(receipts::parse).layer(DefaultBodyLimit::max(receipts::MAX_PHOTO_BYTES)),
         )
         // REST API for scripts and LLM tools (see rest/mod.rs).
         .route(

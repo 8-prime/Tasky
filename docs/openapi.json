@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Tasky API",
-    "description": "Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.\n\n**Auth:** `Authorization: Bearer <token>`. Tokens are app sessions (`tsk_s_…`, from login) or API tokens (`tsk_a_…`, created with `POST /api/v1/tokens` from a signed-in session). An API token acts as its user in every household they belong to. It can't manage tokens, sessions, the password, the profile, invites or the account (`403 forbidden`); a read-only token can't change anything (`403 read_only_token`).\n\n**REST API:** `/api/v1/households/{household_id}/meals`, `/items`, `/categories`, `/lists` and `/plan` are plain JSON views of the household data for scripts and LLM tools. Writes become normal synced changes, so the app shows them at once. Get the household ID from `GET /api/v1/me`.\n\n**Recipe import:** `POST /api/v1/recipes/parse {\"url\": …}` reads a recipe page into a draft without saving anything; save it with `POST /api/v1/households/{household_id}/meals`.\n\n**Sharing meals:** `POST /api/v1/households/{household_id}/meal-shares {\"meal_id\": …}` returns a code; another household on this server redeems it with `POST /api/v1/households/{household_id}/meal-shares/redeem {\"code\": …}` and gets its own copy.\n\n**Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token, and requests to the REST API, don't need it (a missing header counts as the current version). Every response carries `X-Tasky-Server-Api-Version` and `X-Tasky-Min-Client-Api-Version`.\n\n**Errors:** every non-2xx response has the body `{\"error\": ErrorCode, \"message\": \"…\"}`.",
+    "description": "Self-hosted shared meal planner and shopping list. Full protocol notes: docs/API.md.\n\n**Auth:** `Authorization: Bearer <token>`. Tokens are app sessions (`tsk_s_…`, from login) or API tokens (`tsk_a_…`, created with `POST /api/v1/tokens` from a signed-in session). An API token acts as its user in every household they belong to. It can't manage tokens, sessions, the password, the profile, invites or the account (`403 forbidden`); a read-only token can't change anything (`403 read_only_token`).\n\n**REST API:** `/api/v1/households/{household_id}/meals`, `/items`, `/categories`, `/lists` and `/plan` are plain JSON views of the household data for scripts and LLM tools. Writes become normal synced changes, so the app shows them at once. Get the household ID from `GET /api/v1/me`.\n\n**Recipe import:** `POST /api/v1/recipes/parse {\"url\": …}` reads a recipe page into a draft without saving anything; save it with `POST /api/v1/households/{household_id}/meals`.\n\n**Receipt scanning:** the household owner sets up an OpenRouter key and model with `PUT /api/v1/households/{household_id}/receipt-provider`; members then send receipt photos (JPEG) to `POST /api/v1/households/{household_id}/receipts/parse` and get the lines as a draft, without saving anything.\n\n**Sharing meals:** `POST /api/v1/households/{household_id}/meal-shares {\"meal_id\": …}` returns a code; another household on this server redeems it with `POST /api/v1/households/{household_id}/meal-shares/redeem {\"code\": …}` and gets its own copy.\n\n**Versions:** the app sends `X-Tasky-Api-Version` on every request. Requests with an API token, and requests to the REST API, don't need it (a missing header counts as the current version). Every response carries `X-Tasky-Server-Api-Version` and `X-Tasky-Min-Client-Api-Version`.\n\n**Errors:** every non-2xx response has the body `{\"error\": ErrorCode, \"message\": \"…\"}`.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "4"
+    "version": "5"
   },
   "paths": {
     "/api/v1/auth/create-household": {
@@ -1757,6 +1757,563 @@
         ]
       }
     },
+    "/api/v1/households/{household_id}/receipt-provider": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Receipt scanning setup",
+        "description": "Any member. Shows the model and a hint of the key (`sk-or-…dad`), never the key.",
+        "operationId": "get_provider",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptProviderSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member, or receipt scanning is turned off on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Set up receipt scanning",
+        "description": "Owner only, from a signed-in device. Checks the key with OpenRouter and that both models exist, accept images and support structured outputs (see `…/receipt-provider/models`). Leave out `api_key` to keep the stored one. The key is stored in plain text on the server; give it a credit limit on OpenRouter.",
+        "operationId": "put_provider",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReceiptProviderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptProviderSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: missing key, a model that can't read images or doesn't support structured outputs; `bad_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not the owner, or an API token; `read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member, or receipt scanning is turned off on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`provider_key_invalid`: OpenRouter refused the key; `model_unavailable`: no such model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`provider_unavailable`: OpenRouter couldn't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Turn receipt scanning off",
+        "description": "Owner only, from a signed-in device. Deletes the stored key and model.",
+        "operationId": "delete_provider",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed (also if nothing was set up)"
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not the owner, or an API token; `read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member, or receipt scanning is turned off on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/receipt-provider/models": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Models that can read receipts",
+        "description": "Owner only. OpenRouter's models that accept images and support structured outputs (no `:free` variants), recommended ones first (the default first of all), the rest by name. Each with an estimated cost per receipt. OpenRouter's list is cached for an hour.",
+        "operationId": "models",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReceiptModel"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member, or receipt scanning is turned off on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`provider_unavailable`: OpenRouter couldn't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/receipt-provider/test": {
+      "post": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Try the setup on a sample receipt",
+        "description": "Owner only. Reads the sample receipt bundled with the server (a REWE receipt with 44 lines) with the household's stored key and model and compares the result with its known lines. `ok`: every line and the total right. Costs one receipt on the household's key and counts towards the hourly limit.",
+        "operationId": "test",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptProviderTestResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not the owner; `read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member, or receipt scanning is turned off on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`receipt_scanning_not_configured`; `busy`: another receipt of the household is being read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`provider_key_invalid`, `provider_credits_exhausted`, `model_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: too many receipts this hour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`provider_unavailable`: OpenRouter or the model provider failed, also after a retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{household_id}/receipts/parse": {
+      "post": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Read a receipt photo",
+        "description": "Any member. The body is the photo as JPEG (at most 4 MB; scale it down to about 2,000 pixels on the long side). It is sent to OpenRouter and the model the household owner chose, and not stored by Tasky. Returns the lines as a draft: **nothing is saved**; show it for review, then save an expense with lines as usual. One receipt at a time per household, about 30 an hour. Takes up to a few minutes in the worst case (one retry after a temporary failure).",
+        "operationId": "parse",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "description": "Household ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The receipt photo",
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: not a JPEG or empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or revoked token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`read_only_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Household not found or not a member, or receipt scanning is turned off on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`receipt_scanning_not_configured`: the owner hasn't set it up; `busy`: another receipt of the household is being read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: the photo is over 4 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`receipt_unreadable`: the model's answer couldn't be read; `provider_key_invalid`, `provider_credits_exhausted`, `model_unavailable`: the owner must fix the setup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: too many receipts this hour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`provider_unavailable`: OpenRouter or the model provider failed, also after a retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/households/{household_id}/sync": {
       "post": {
         "tags": [
@@ -3132,6 +3689,24 @@
                 "$ref": "#/components/schemas/StoreData"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "expense_line"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ExpenseLineData"
+              }
+            }
           }
         ],
         "description": "Full data of a synced entity, tagged by kind:\n`{\"type\": \"item\", \"value\": {\"name\": \"Milk\", ...}}`."
@@ -3148,7 +3723,8 @@
           "list_entry",
           "expense",
           "category",
-          "store"
+          "store",
+          "expense_line"
         ]
       },
       "ErrorBody": {
@@ -3187,12 +3763,21 @@
           "fetch_failed",
           "too_large",
           "not_html",
-          "invalid_share_code"
+          "invalid_share_code",
+          "receipt_scanning_not_configured",
+          "provider_key_invalid",
+          "provider_credits_exhausted",
+          "model_unavailable",
+          "provider_unavailable",
+          "receipt_unreadable",
+          "busy",
+          "rate_limited",
+          "payload_too_large"
         ]
       },
       "ExpenseData": {
         "type": "object",
-        "description": "One entry in the household's expense book.\n\nBalances follow from the entries alone: `paid_by` is credited `amount_minor`, and each\nmember of `split_among` is debited an equal share (see docs/API.md for the exact rounding).\nA settlement uses the same rule, which is why it moves debt back.",
+        "description": "One entry in the household's expense book.\n\nBalances follow from the entries alone: `paid_by` is credited `amount_minor`, and each\nmember of `split_among` is debited an equal share (see docs/API.md for the exact rounding).\nA settlement uses the same rule, which is why it moves debt back. An itemized expense has\n`expense_line`s: each line is shared by its own members, and only the rest of the amount is\nsplit among `split_among` (see `ExpenseLineData`).",
         "required": [
           "description",
           "amount_minor",
@@ -3426,6 +4011,129 @@
           "settlement"
         ]
       },
+      "ExpenseLineData": {
+        "type": "object",
+        "description": "One line of an itemized expense, e.g. one article on a receipt. Settlements have no lines.\n\nEach line's `amount_minor` is split equally among the line's `split_among`; whatever the\nlines don't cover (the expense's `amount_minor` minus the sum of its lines, which may be\nnegative) is split among the expense's `split_among`. The exact rules and rounding are in\ndocs/API.md and `docs/fixtures/expense-line-split.json`.",
+        "required": [
+          "expense_id",
+          "name",
+          "amount_minor",
+          "split_among",
+          "position"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Price in minor units of the expense's currency. Not zero; negative for returns,\nbottle deposit refunds and discounts."
+          },
+          "expense_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The expense this line belongs to. Set on create; can't be changed later."
+          },
+          "name": {
+            "type": "string",
+            "description": "What it was, e.g. \"Shampoo\". 1–200 characters."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Display order within the expense, ascending; ties are broken by line ID."
+          },
+          "split_among": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Members who share this line equally. Not empty, no duplicates. They needn't be in the\nexpense's `split_among`."
+          }
+        }
+      },
+      "ExpenseLineField": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "name"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "amount_minor"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "split_among"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "position"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          }
+        ],
+        "description": "There's no `expense_id` variant: a line stays with its expense."
+      },
       "GroceryContribution": {
         "type": "object",
         "required": [
@@ -3511,6 +4219,10 @@
             "items": {
               "$ref": "#/components/schemas/Member"
             }
+          },
+          "receipt_scanning": {
+            "type": "boolean",
+            "description": "Members can scan receipts (`POST /households/{household_id}/receipts/parse`): the\nowner has set up a receipt provider and the server has receipt scanning enabled."
           }
         }
       },
@@ -5636,6 +6348,24 @@
                 "$ref": "#/components/schemas/StoreField"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_expense_line"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/ExpenseLineField"
+              }
+            }
           }
         ],
         "description": "What an op does to its entity."
@@ -5932,6 +6662,216 @@
             }
           }
         ]
+      },
+      "ReceiptDraft": {
+        "type": "object",
+        "description": "A receipt read from a photo (`POST /api/v1/households/{household_id}/receipts/parse`),\nfor the user to review. Nothing is saved: the client shows it in the itemize screen and\nsaves an expense with lines as usual.",
+        "required": [
+          "currency",
+          "total_minor",
+          "lines"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code (uppercase) as read from the receipt; `EUR` when it shows none."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Purchase date `YYYY-MM-DD`, when legible."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptDraftLine"
+            },
+            "description": "Priced lines in receipt order. Lines of 0.00 are left out. Names are 1–200 characters."
+          },
+          "merchant": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shop name, if the model read one."
+          },
+          "sum_mismatch_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Sum of the lines minus the total, when they differ: a hint that a line was misread or\nmissed. Null when they match."
+          },
+          "total_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The final amount paid, in minor units of `currency`."
+          }
+        },
+        "example": {
+          "currency": "EUR",
+          "date": "2026-11-28",
+          "lines": [
+            {
+              "amount_minor": 1016,
+              "name": "STEAKHUEFTE"
+            },
+            {
+              "amount_minor": 25,
+              "name": "PFAND 0,25 EURO"
+            },
+            {
+              "amount_minor": -125,
+              "name": "LEERGUT EINWEG"
+            }
+          ],
+          "merchant": "REWE",
+          "sum_mismatch_minor": -375,
+          "total_minor": 1291
+        }
+      },
+      "ReceiptDraftLine": {
+        "type": "object",
+        "description": "One line of a [`ReceiptDraft`].",
+        "required": [
+          "name",
+          "amount_minor"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Line total in minor units; negative for returns, deposit refunds and discounts. Not 0."
+          },
+          "name": {
+            "type": "string",
+            "description": "Item text as printed."
+          }
+        }
+      },
+      "ReceiptModel": {
+        "type": "object",
+        "description": "A model for reading receipts, from `GET /api/v1/households/{household_id}/receipt-provider/models`.",
+        "required": [
+          "id",
+          "name",
+          "recommended"
+        ],
+        "properties": {
+          "cost_per_receipt_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Estimated cost of reading one receipt in US dollars (about 2,000 prompt and 1,500\ncompletion tokens at OpenRouter's listed prices). Null if OpenRouter lists no prices."
+          },
+          "id": {
+            "type": "string",
+            "description": "OpenRouter model ID."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name from OpenRouter."
+          },
+          "recommended": {
+            "type": "boolean",
+            "description": "Read the test receipts reliably in Tasky's evaluation. Recommended models come first,\nthe default one first of all."
+          },
+          "suggested_fallback": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For recommended models: a good fallback model (the next recommended one)."
+          }
+        },
+        "example": {
+          "cost_per_receipt_usd": 0.0095,
+          "id": "anthropic/claude-haiku-5.5",
+          "name": "Anthropic: Claude Haiku 5.5",
+          "recommended": true,
+          "suggested_fallback": "google/gemini-3.5-flash-lite"
+        }
+      },
+      "ReceiptProviderSettings": {
+        "type": "object",
+        "description": "`GET /api/v1/households/{household_id}/receipt-provider`: the household's receipt\nscanning setup. The API key itself never leaves the server.",
+        "required": [
+          "configured"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "An OpenRouter key and model are set up."
+          },
+          "fallback_model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Model OpenRouter tries when the first one fails."
+          },
+          "key_hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The start and end of the key, e.g. `sk-or-…dad`, to recognize it."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OpenRouter model ID, e.g. `anthropic/claude-haiku-5.5`. Null when not configured."
+          }
+        },
+        "example": {
+          "configured": true,
+          "fallback_model": "google/gemini-3.5-flash-lite",
+          "key_hint": "sk-or-…dad",
+          "model": "anthropic/claude-haiku-5.5"
+        }
+      },
+      "ReceiptProviderTestResult": {
+        "type": "object",
+        "description": "`POST /api/v1/households/{household_id}/receipt-provider/test`: the bundled sample receipt\nread with the household's settings.",
+        "required": [
+          "ok",
+          "lines_matched",
+          "lines_expected",
+          "seconds"
+        ],
+        "properties": {
+          "lines_expected": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lines_matched": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lines of the sample receipt read right (same amount, similar name)."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Every line (name and amount) and the total were read right."
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "How long the model took."
+          }
+        },
+        "example": {
+          "lines_expected": 44,
+          "lines_matched": 44,
+          "ok": true,
+          "seconds": 8.1
+        }
       },
       "RecipeDifficulty": {
         "type": "string",
@@ -6448,6 +7388,38 @@
           }
         }
       },
+      "UpdateReceiptProviderRequest": {
+        "type": "object",
+        "description": "`PUT /api/v1/households/{household_id}/receipt-provider` (owner only).",
+        "required": [
+          "model"
+        ],
+        "properties": {
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OpenRouter API key. Leave it out to keep the stored one (e.g. to change only the model)."
+          },
+          "fallback_model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional second model, tried by OpenRouter when the first one fails."
+          },
+          "model": {
+            "type": "string",
+            "description": "OpenRouter model ID. Must accept images and support structured outputs."
+          }
+        },
+        "example": {
+          "api_key": "sk-or-v1-…",
+          "fallback_model": "google/gemini-3.5-flash-lite",
+          "model": "anthropic/claude-haiku-5.5"
+        }
+      },
       "User": {
         "type": "object",
         "required": [
@@ -6525,6 +7497,10 @@
     {
       "name": "recipes",
       "description": "Reading recipes from web pages (drafts, nothing is saved)"
+    },
+    {
+      "name": "receipts",
+      "description": "Reading receipt photos with the household's OpenRouter key (drafts, nothing is saved)"
     }
   ]
 }

@@ -1,6 +1,7 @@
 package dev.tasky.android.data
 
 import dev.tasky.android.data.db.ContributionRow
+import dev.tasky.android.data.db.ExpenseLineRow
 import dev.tasky.android.data.db.ExpenseRow
 import dev.tasky.android.data.db.MealIngredientRow
 import dev.tasky.android.data.db.MealRow
@@ -13,6 +14,9 @@ import dev.tasky.android.data.db.recipeDifficulty
 import dev.tasky.android.data.db.stepList
 import dev.tasky.android.data.db.tagList
 import dev.tasky.android.domain.CategoryIndex
+import dev.tasky.android.domain.ExpenseLines
+import dev.tasky.android.domain.LineInput
+import dev.tasky.android.domain.LineValues
 import dev.tasky.android.domain.ProposedContribution
 import dev.tasky.android.domain.RecipeImport
 import dev.tasky.android.sync.Hlc
@@ -29,6 +33,8 @@ import dev.tasky.api.EntityKind
 import dev.tasky.api.ExpenseData
 import dev.tasky.api.ExpenseField
 import dev.tasky.api.ExpenseKind
+import dev.tasky.api.ExpenseLineData
+import dev.tasky.api.ExpenseLineField
 import dev.tasky.api.ItemData
 import dev.tasky.api.ItemField
 import dev.tasky.api.ListData
@@ -534,6 +540,8 @@ class TaskyRepository(
         val splitAmong: List<String>,
         val category: String? = null,
         val note: String? = null,
+        /** The expense's lines in display order (none: an equal split). Null leaves them as they are. Ignored for settlements. */
+        val lines: List<LineInput>? = null,
     )
 
     suspend fun createExpense(input: ExpenseInput, kind: ExpenseKind = ExpenseKind.Expense): String {
@@ -543,16 +551,27 @@ class TaskyRepository(
             date = input.date, paid_by = input.paidBy, split_among = input.splitAmong.distinct(),
             category = input.category.clean(), note = input.note.clean(), kind = kind,
         )
-        commit(listOf(op(id, OpAction.Create(EntityData.Expense(data)))))
+        val ops = arrayListOf(op(id, OpAction.Create(EntityData.Expense(data))))
+        if (kind != ExpenseKind.Settlement) {
+            ExpenseLines.changes(emptyList(), input.lines.orEmpty()).added.forEach { ops += lineCreate(id, it) }
+        }
+        commit(ops)
         return id
     }
+
+    /** The lines of an expense as the UI shows them (none for settlements or deleted expenses). */
+    suspend fun linesOf(expenseId: String): List<ExpenseLineRow> = queries.linesOfNow(expenseId)
 
     /** Records that [from] paid [to] back. Balances treat it like an expense [from] paid for [to]. */
     suspend fun recordSettlement(from: String, to: String, amountMinor: Long, currency: String, date: String): String =
         createExpense(ExpenseInput(SETTLEMENT_DESCRIPTION, amountMinor, currency, date, from, listOf(to)), ExpenseKind.Settlement)
 
-    /** Sends only the fields that changed, so concurrent edits to other fields survive. */
-    suspend fun updateExpense(cur: ExpenseRow, input: ExpenseInput) {
+    /**
+     * Sends only the fields that changed, so concurrent edits to other fields survive. Lines are
+     * compared with [baseLines], the lines as the editor opened: one edited, added or removed
+     * meanwhile on another device keeps that change unless this edit touched the same field.
+     */
+    suspend fun updateExpense(cur: ExpenseRow, input: ExpenseInput, baseLines: List<ExpenseLineRow> = emptyList()) {
         if (cur.isSettlement && (input.paidBy != cur.paidBy || input.splitAmong != cur.participants)) {
             // The server validates after every op, and a settlement may never be paid to its own
             // payer. Swapping payer and recipient can't pass through a valid state field by field,
@@ -572,10 +591,34 @@ class TaskyRepository(
         if (split.toSet() != cur.participants.toSet()) set(ExpenseField.SplitAmong(split))
         if (input.category.clean() != cur.category) set(ExpenseField.Category(input.category.clean()))
         if (input.note.clean() != cur.note) set(ExpenseField.Note(input.note.clean()))
+        if (!cur.isSettlement && input.lines != null) {
+            val live = queries.linesOfNow(cur.id).map { it.id }.toSet()
+            val changes = ExpenseLines.changes(baseLines, input.lines)
+            for (c in changes.changed) {
+                if (c.id !in live) continue // deleted meanwhile
+                fun setLine(f: ExpenseLineField) = ops.add(op(c.id, OpAction.SetExpenseLine(f)))
+                c.name?.let { setLine(ExpenseLineField.Name(it)) }
+                c.amountMinor?.let { setLine(ExpenseLineField.AmountMinor(it)) }
+                c.splitAmong?.let { setLine(ExpenseLineField.SplitAmong(it)) }
+                c.position?.let { setLine(ExpenseLineField.Position(it)) }
+            }
+            for (id in changes.removed) if (id in live) ops += op(id, OpAction.Delete(EntityKind.ExpenseLine))
+            for (l in changes.added) ops += lineCreate(cur.id, l)
+        }
         commit(ops)
     }
 
-    suspend fun deleteExpense(id: String): Undo? = undoable(listOf(op(id, OpAction.Delete(EntityKind.Expense))))
+    private fun lineCreate(expenseId: String, l: LineValues): Op = op(
+        Uuids.v7(),
+        OpAction.Create(EntityData.ExpenseLine(ExpenseLineData(expenseId, l.name, l.amountMinor, l.splitAmong, l.position))),
+    )
+
+    /** Deletes an expense and its lines in one batch; undo brings back the expense first, then its lines. */
+    suspend fun deleteExpense(id: String): Undo? {
+        val ops = queries.linesOfNow(id).map { op(it.id, OpAction.Delete(EntityKind.ExpenseLine)) } +
+            op(id, OpAction.Delete(EntityKind.Expense))
+        return undoable(ops)
+    }
 
     /** Contributions (by deterministic id) that already exist locally, in any state. */
     suspend fun existingContributions(ids: List<String>): Set<String> =

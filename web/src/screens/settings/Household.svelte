@@ -4,6 +4,7 @@
   import { copyText } from '../../lib/clipboard';
   import Icon from '../../lib/components/Icon.svelte';
   import { dialogs } from '../../lib/dialogs.svelte';
+  import ReceiptScanning from './ReceiptScanning.svelte';
 
   let invite = $state<InviteResponse | undefined>(undefined);
   let busy = $state(false);
@@ -62,6 +63,7 @@
       <div><button class="btn outlined" type="button" onclick={() => copyText(inviteText, 'Invite copied')}><Icon name="copy" size={18} /> Copy invite</button></div>
     </div>
   {/if}
+  <ReceiptScanning />
 </section>
 
 <style>

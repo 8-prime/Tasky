@@ -41,6 +41,7 @@ Without `--features web` the server works the same for the apps, and `/` only sa
 | `--invite-ttl-hours` / `TASKY_INVITE_TTL_HOURS` | `48` | Invite code lifetime |
 | `--contact` / `TASKY_CONTACT` | – | How to reach the operator (e.g. an email), shown on `/privacy` and `/delete-account` |
 | `--recipe-import-allow-private` / `TASKY_RECIPE_IMPORT_ALLOW_PRIVATE` | `false` | Let recipe import fetch pages on local and private addresses (e.g. a recipe server on your LAN). Off by default, so members can't make the server reach into its own network |
+| `--receipt-scanning` / `TASKY_RECEIPT_SCANNING` | `true` | Let household owners set up receipt scanning (see below). `false` turns it off for every household |
 | `RUST_LOG` | `info` | Log filter |
 
 On startup the server logs:
@@ -54,6 +55,8 @@ Use that token in the app (or the web client) to create your household, then inv
 **Web client:** open the server's address in a browser (e.g. `https://tasky.example.com/`). It is the same household as on the phones, built for the desktop: lists, meals, the week plan, expenses and settings, with live updates. It works online only and stores nothing but the sign-in in the browser; the Android app is the one for offline use.
 
 ![The web client's grocery list](docs/screenshots/web-lists.png)
+
+**Receipt scanning:** members can photograph a receipt to get its lines for an itemized expense. The photo is read by an AI model through [OpenRouter](https://openrouter.ai) with the household's **own** OpenRouter key and model, which the household owner sets up in the app, so the operator pays nothing. Tasky doesn't keep the photos. The keys are stored **in plain text** in the database (never shown to members or sent to the apps), so recommend owners to give their key a credit limit on OpenRouter. Turn the feature off with `TASKY_RECEIPT_SCANNING=false`.
 
 **Public pages:** `/privacy` (privacy policy) and `/delete-account` (delete an account with username and password, without the app). App stores link to both.
 

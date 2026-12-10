@@ -154,6 +154,9 @@ sealed class EntityData {
 	@Serializable
 	@SerialName("store")
 	data class Store(val value: StoreData): EntityData()
+	@Serializable
+	@SerialName("expense_line")
+	data class ExpenseLine(val value: ExpenseLineData): EntityData()
 }
 
 /// Current state of a synced entity.
@@ -217,6 +220,37 @@ enum class ErrorCode(val string: String) {
 	/// (HTTP 404).
 	@SerialName("invalid_share_code")
 	InvalidShareCode("invalid_share_code"),
+	/// Receipt scanning: the household owner hasn't set up an OpenRouter key and model yet
+	/// (HTTP 409).
+	@SerialName("receipt_scanning_not_configured")
+	ReceiptScanningNotConfigured("receipt_scanning_not_configured"),
+	/// Receipt scanning: OpenRouter refused the household's API key (HTTP 422).
+	@SerialName("provider_key_invalid")
+	ProviderKeyInvalid("provider_key_invalid"),
+	/// Receipt scanning: the household's OpenRouter credits are used up (HTTP 422).
+	@SerialName("provider_credits_exhausted")
+	ProviderCreditsExhausted("provider_credits_exhausted"),
+	/// Receipt scanning: the selected model doesn't exist (any more) on OpenRouter (HTTP 422).
+	@SerialName("model_unavailable")
+	ModelUnavailable("model_unavailable"),
+	/// Receipt scanning: OpenRouter or the model provider is busy or down, or timed out, also
+	/// after a retry (HTTP 503). Try again later.
+	@SerialName("provider_unavailable")
+	ProviderUnavailable("provider_unavailable"),
+	/// Receipt scanning: the model's answer couldn't be read as a receipt (HTTP 422).
+	@SerialName("receipt_unreadable")
+	ReceiptUnreadable("receipt_unreadable"),
+	/// Something of the same kind is already running, e.g. another receipt of the household is
+	/// being read (HTTP 409). Try again when it's done.
+	@SerialName("busy")
+	Busy("busy"),
+	/// Too many requests of this kind for now, e.g. receipt scans per household and hour
+	/// (HTTP 429).
+	@SerialName("rate_limited")
+	RateLimited("rate_limited"),
+	/// The request body is larger than the endpoint accepts (HTTP 413).
+	@SerialName("payload_too_large")
+	PayloadTooLarge("payload_too_large"),
 }
 
 /// Body of every non-2xx response.
@@ -241,7 +275,9 @@ enum class ExpenseKind(val string: String) {
 /// 
 /// Balances follow from the entries alone: `paid_by` is credited `amount_minor`, and each
 /// member of `split_among` is debited an equal share (see docs/API.md for the exact rounding).
-/// A settlement uses the same rule, which is why it moves debt back.
+/// A settlement uses the same rule, which is why it moves debt back. An itemized expense has
+/// `expense_line`s: each line is shared by its own members, and only the rest of the amount is
+/// split among `split_among` (see `ExpenseLineData`).
 @Serializable
 data class ExpenseData (
 	/// What it was for, e.g. "Rent" or "Weekly shop".
@@ -262,6 +298,28 @@ data class ExpenseData (
 	val note: String? = null,
 	/// Missing or null means `expense`.
 	val kind: ExpenseKind? = null
+)
+
+/// One line of an itemized expense, e.g. one article on a receipt. Settlements have no lines.
+/// 
+/// Each line's `amount_minor` is split equally among the line's `split_among`; whatever the
+/// lines don't cover (the expense's `amount_minor` minus the sum of its lines, which may be
+/// negative) is split among the expense's `split_among`. The exact rules and rounding are in
+/// docs/API.md and `docs/fixtures/expense-line-split.json`.
+@Serializable
+data class ExpenseLineData (
+	/// The expense this line belongs to. Set on create; can't be changed later.
+	val expense_id: String,
+	/// What it was, e.g. "Shampoo". 1–200 characters.
+	val name: String,
+	/// Price in minor units of the expense's currency. Not zero; negative for returns,
+	/// bottle deposit refunds and discounts.
+	val amount_minor: Long,
+	/// Members who share this line equally. Not empty, no duplicates. They needn't be in the
+	/// expense's `split_among`.
+	val split_among: List<String>,
+	/// Display order within the expense, ascending; ties are broken by line ID.
+	val position: Int
 )
 
 @Serializable
@@ -285,7 +343,10 @@ data class Member (
 @Serializable
 data class HouseholdDetails (
 	val household: Household,
-	val members: List<Member>
+	val members: List<Member>,
+	/// Members can scan receipts (`POST /households/{household_id}/receipts/parse`): the
+	/// owner has set up a receipt provider and the server has receipt scanning enabled.
+	val receipt_scanning: Boolean? = null
 )
 
 /// One ingredient line of an imported recipe, split into amount, unit and name. Matching the
@@ -550,6 +611,9 @@ sealed class OpAction {
 	@Serializable
 	@SerialName("set_store")
 	data class SetStore(val value: StoreField): OpAction()
+	@Serializable
+	@SerialName("set_expense_line")
+	data class SetExpenseLine(val value: ExpenseLineField): OpAction()
 }
 
 /// A single change made by a client. Applying an op twice has no extra effect,
@@ -595,6 +659,79 @@ data class PlanEntryData (
 	/// Servings to cook. Defaults to the household size (household meals) or 1 (personal).
 	val servings: Int? = null,
 	val note: String? = null
+)
+
+/// One line of a [`ReceiptDraft`].
+@Serializable
+data class ReceiptDraftLine (
+	/// Item text as printed.
+	val name: String,
+	/// Line total in minor units; negative for returns, deposit refunds and discounts. Not 0.
+	val amount_minor: Long
+)
+
+/// A receipt read from a photo (`POST /api/v1/households/{household_id}/receipts/parse`),
+/// for the user to review. Nothing is saved: the client shows it in the itemize screen and
+/// saves an expense with lines as usual.
+@Serializable
+data class ReceiptDraft (
+	/// Shop name, if the model read one.
+	val merchant: String? = null,
+	/// Purchase date `YYYY-MM-DD`, when legible.
+	val date: String? = null,
+	/// ISO 4217 code (uppercase) as read from the receipt; `EUR` when it shows none.
+	val currency: String,
+	/// The final amount paid, in minor units of `currency`.
+	val total_minor: Long,
+	/// Priced lines in receipt order. Lines of 0.00 are left out. Names are 1–200 characters.
+	val lines: List<ReceiptDraftLine>,
+	/// Sum of the lines minus the total, when they differ: a hint that a line was misread or
+	/// missed. Null when they match.
+	val sum_mismatch_minor: Long? = null
+)
+
+/// A model for reading receipts, from `GET /api/v1/households/{household_id}/receipt-provider/models`.
+@Serializable
+data class ReceiptModel (
+	/// OpenRouter model ID.
+	val id: String,
+	/// Display name from OpenRouter.
+	val name: String,
+	/// Read the test receipts reliably in Tasky's evaluation. Recommended models come first,
+	/// the default one first of all.
+	val recommended: Boolean,
+	/// For recommended models: a good fallback model (the next recommended one).
+	val suggested_fallback: String? = null,
+	/// Estimated cost of reading one receipt in US dollars (about 2,000 prompt and 1,500
+	/// completion tokens at OpenRouter's listed prices). Null if OpenRouter lists no prices.
+	val cost_per_receipt_usd: Double? = null
+)
+
+/// `GET /api/v1/households/{household_id}/receipt-provider`: the household's receipt
+/// scanning setup. The API key itself never leaves the server.
+@Serializable
+data class ReceiptProviderSettings (
+	/// An OpenRouter key and model are set up.
+	val configured: Boolean,
+	/// OpenRouter model ID, e.g. `anthropic/claude-haiku-5.5`. Null when not configured.
+	val model: String? = null,
+	/// Model OpenRouter tries when the first one fails.
+	val fallback_model: String? = null,
+	/// The start and end of the key, e.g. `sk-or-…dad`, to recognize it.
+	val key_hint: String? = null
+)
+
+/// `POST /api/v1/households/{household_id}/receipt-provider/test`: the bundled sample receipt
+/// read with the household's settings.
+@Serializable
+data class ReceiptProviderTestResult (
+	/// Every line (name and amount) and the total were read right.
+	val ok: Boolean,
+	/// Lines of the sample receipt read right (same amount, similar name).
+	val lines_matched: Int,
+	val lines_expected: Int,
+	/// How long the model took.
+	val seconds: Double
 )
 
 /// A recipe read from a web page, for the user to review. Nothing is saved: the client shows
@@ -765,6 +902,17 @@ data class UpdateMeRequest (
 	val display_name: String
 )
 
+/// `PUT /api/v1/households/{household_id}/receipt-provider` (owner only).
+@Serializable
+data class UpdateReceiptProviderRequest (
+	/// OpenRouter API key. Leave it out to keep the stored one (e.g. to change only the model).
+	val api_key: String? = null,
+	/// OpenRouter model ID. Must accept images and support structured outputs.
+	val model: String,
+	/// Optional second model, tried by OpenRouter when the first one fails.
+	val fallback_model: String? = null
+)
+
 @Serializable
 sealed class CategoryField {
 	@Serializable
@@ -817,6 +965,8 @@ enum class EntityKind(val string: String) {
 	Category("category"),
 	@SerialName("store")
 	Store("store"),
+	@SerialName("expense_line")
+	ExpenseLine("expense_line"),
 }
 
 @Serializable
@@ -845,6 +995,23 @@ sealed class ExpenseField {
 	@Serializable
 	@SerialName("note")
 	data class Note(val value: String?): ExpenseField()
+}
+
+/// There's no `expense_id` variant: a line stays with its expense.
+@Serializable
+sealed class ExpenseLineField {
+	@Serializable
+	@SerialName("name")
+	data class Name(val value: String): ExpenseLineField()
+	@Serializable
+	@SerialName("amount_minor")
+	data class AmountMinor(val value: Long): ExpenseLineField()
+	@Serializable
+	@SerialName("split_among")
+	data class SplitAmong(val value: List<String>): ExpenseLineField()
+	@Serializable
+	@SerialName("position")
+	data class Position(val value: Int): ExpenseLineField()
 }
 
 @Serializable

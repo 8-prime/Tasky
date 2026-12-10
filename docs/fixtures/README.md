@@ -9,6 +9,7 @@ everywhere. The files here pin that behaviour down as data: **every platform mus
 | `cooking-timers.json` | Cooking mode: durations in EN/DE step text (ranges → upper bound, joined units, `½`) and the timer name for each | `android/app/src/test/java/dev/tasky/android/domain/CookingFixtureTest.kt` | — (web cooking mode not built yet) |
 | `cooking-step-ingredients.json` | Cooking mode: which ingredients a step mentions (case/accent-insensitive whole words, EN/DE singular/plural, longest name first, section preference) | `CookingFixtureTest.kt` | — |
 | `cooking-step-split.json` | Cooking mode: sentence boundaries and splitting long steps for display (not on `ca.`, `z.B.`, `e.g.`, `2.5`) | `CookingFixtureTest.kt` | — |
+| `expense-line-split.json` | Expenses: each member's share and the balances of an expense with or without lines (per-line splits, the shared remainder, negative amounts, rounding by ascending id) | `android/app/src/test/java/dev/tasky/android/domain/ExpenseLineSplitFixtureTest.kt` | `web/src/lib/domain/expenses.test.ts` (vitest) |
 
 ## Rules
 
