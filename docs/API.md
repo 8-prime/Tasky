@@ -44,6 +44,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | 2 | Categories and stores; version headers and `client_outdated`. |
 | 3 | Recipes: steps, prep/cook times, image, tags, course, cuisine, diets, difficulty on `meal`; `section` on `meal_ingredient`. Apps before 3 can't decode the new field changes, so the server refuses them. |
 | 4 | Meal sharing (`/households/{hid}/meal-shares`). Only new endpoints: apps speaking 3 keep working and needn't bump, and the app and web client still send 3. |
+| 5 | Itemized expenses: the `expense_line` entity (`set_expense_line`). Additive for now: apps speaking 3 keep working, and the app and web client still send 3. The minimum client version goes to 5 with the Android itemize PR (#38), so no released app shows wrong balances by splitting itemized expenses equally. |
 
 - **App → server:** every request carries `X-Tasky-Api-Version`. A missing header counts as version 1.
   Requests below the server's `MIN_CLIENT_API_VERSION` get `426 client_outdated` (except `GET /server-info`
@@ -183,6 +184,7 @@ that is unknown or expired, or whose meal was deleted, gets `404 invalid_share_c
 | `meal_ingredient` | `meal_id`, `item_id`, `amount?`, `unit?`, `note?`, `section?` | Ingredients of a meal. `section` groups them ("Dough"). |
 | `plan_entry` | `date` (`YYYY-MM-DD`), `slot` (`breakfast`/`lunch`/`dinner`), `owner_user_id?`, `meal_id?`, `free_text?`, `servings?`, `note?` | `owner_user_id = null` means a household meal. Needs `meal_id` or `free_text`. |
 | `expense` | `description`, `amount_minor`, `currency`, `date`, `paid_by`, `split_among`, `category?`, `note?`, `kind?` (`expense`/`settlement`) | One entry of the expense book. Money is an integer in the currency's minor unit (cents). A missing `kind` means `expense`; it's set on create and can't be changed. |
+| `expense_line` | `expense_id`, `name`, `amount_minor`, `split_among`, `position` | One line of an itemized expense (e.g. one article on a receipt), shared by its own `split_among`; see "Expenses". `amount_minor` is in the expense's currency and negative for returns, deposit refunds and discounts. Lines are shown by ascending `position`, ties broken by id. `expense_id` is set on create (there's no `set_expense_line / expense_id`). Settlements have no lines. |
 
 Validation limits:
 - **Names:** 1–200 characters, and not blank.
@@ -197,7 +199,8 @@ Validation limits:
 - **Amount:** finite, 0 to 1e9.
 - **Servings:** 1–1000.
 - **Expenses:** `description` 1–200 characters and not blank; `amount_minor` 1 to 10¹²; `currency` exactly three uppercase letters (ISO 4217); `split_among` 1–100 members without duplicates. A settlement has exactly one entry in `split_among`, and it isn't `paid_by`.
-- **References:** must point to an entity of the right kind in the same household. `owner_user_id`, `paid_by` and everyone in `split_among` must be members.
+- **Expense lines:** `name` 1–200 characters and not blank; `amount_minor` not 0, at most 10¹² either way; `split_among` 1–100 members without duplicates (they needn't be in the expense's `split_among`); `expense_id` an expense that isn't a settlement. The lines' sum isn't checked against the expense: the rest may be negative.
+- **References:** must point to an entity of the right kind in the same household. `owner_user_id`, `paid_by` and everyone in `split_among` (of an expense or a line) must be members.
 
 ### Shopping list semantics (computed on the client)
 
@@ -279,15 +282,33 @@ A **list line** is `(list_id, item_id)`. Its contributions are all `contribution
 
 The server only stores entries; balances are derived from them. Every client must use these exact integer rules so all phones show the same numbers, to the cent.
 
-- **Shares:** an entry's `amount_minor` is split equally between the distinct ids in `split_among`. Sort the ids ascending (as strings); each gets `amount / n`, and the first `amount % n` of them get one more. Shares always add up to the amount.
-  Example: 1000 between `c`, `a`, `b` → `a` 334, `b` 333, `c` 333.
-- **Balances** are kept per `currency` and never converted. For each entry, `paid_by` gets `+amount_minor` and each person in `split_among` gets `−share`. Positive means the household owes them; the balances of a currency sum to zero.
+- **Splitting an amount** `x` between distinct ids: sort the ids ascending (as strings); each gets `|x| / n`, and the
+  first `|x| % n` of them get one more. If `x` is negative, split `|x|` that way and negate every share. Shares
+  always add up to `x`.
+  Example: 1000 between `c`, `a`, `b` → `a` 334, `b` 333, `c` 333; −7 between the same → `a` −3, `b` −2, `c` −2.
+- **Shares of an entry without lines:** its `amount_minor` is split between `split_among`.
+- **Shares of an itemized entry:** its lines are the live `expense_line`s with its `expense_id`.
+  1. Each line's `amount_minor` is split between the line's `split_among`.
+  2. The remainder, `amount_minor − Σ line amount_minor`, is split between the entry's `split_among`. It may be
+     zero or negative (e.g. a discount on the whole receipt), and without lines it's the whole amount, so the
+     rule above is the same rule.
+  3. A member's share is the sum of their parts. Members of a line needn't be in the entry's `split_among`, and an
+     entry member without lines can end up with a share of 0, or below 0 when the remainder is negative.
+
+  The cases in `docs/fixtures/expense-line-split.json` pin this down; every client must pass them.
+- **Balances** are kept per `currency` and never converted. For each entry, `paid_by` gets `+amount_minor` and each person with a share gets `−share`. Positive means the household owes them; the balances of a currency sum to zero.
 - **Settlements** (`kind = settlement`): `paid_by` paid `split_among[0]` back. They use the same balance rule, which is what moves debts back to zero, but they don't count as spending.
 - **"The whole household"** is stored as the list of members at the time of entry, not as a flag, so people who join later don't owe old bills.
 - **Suggested repayments** (optional, for a "settle up" screen): repeatedly let the member who owes most pay the member who is owed most, `min` of the two amounts, breaking ties by id.
 - **Spending** for a period: the sum of `amount_minor` of non-settlement entries in it, per currency.
+- **Deleting an entry:** also delete its lines, in the same batch (undo writes the entry back first, then its
+  lines). A line whose expense is deleted or unknown, e.g. one added on a device that was offline at the time, is
+  accepted by the server but ignored for display and balances.
 - **Editing a settlement's people:** the server validates after every op, so swapping payer and recipient can't be done field by field (the intermediate state pays someone back to themselves). Delete the entry and create a new one instead.
 - **Compatibility:** apps from before expenses can't decode `expense` entities. Update all phones together with the server.
+  Lines came with API version 5. For now the server still accepts apps speaking 3, which ignore lines; it will
+  require 5 once the apps can itemize (#38), because an older app would split an itemized entry equally and show
+  different balances.
 
 ## REST API for scripts and LLMs
 
@@ -499,6 +520,7 @@ An op changes one entity:
 | `set_category` | `name` | The `key` can't be changed. |
 | `set_store` | `name`, `category_order` | `category_order` is replaced as a whole. |
 | `set_expense` | `description`, `amount_minor`, `currency`, `date`, `paid_by`, `split_among`, `category`, `note` | `split_among` is replaced as a whole. |
+| `set_expense_line` | `name`, `amount_minor`, `split_among`, `position` | `split_among` is replaced as a whole. `expense_id` can't be changed. |
 
 To clear an optional field, send `"value": null`.
 

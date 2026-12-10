@@ -154,6 +154,9 @@ sealed class EntityData {
 	@Serializable
 	@SerialName("store")
 	data class Store(val value: StoreData): EntityData()
+	@Serializable
+	@SerialName("expense_line")
+	data class ExpenseLine(val value: ExpenseLineData): EntityData()
 }
 
 /// Current state of a synced entity.
@@ -241,7 +244,9 @@ enum class ExpenseKind(val string: String) {
 /// 
 /// Balances follow from the entries alone: `paid_by` is credited `amount_minor`, and each
 /// member of `split_among` is debited an equal share (see docs/API.md for the exact rounding).
-/// A settlement uses the same rule, which is why it moves debt back.
+/// A settlement uses the same rule, which is why it moves debt back. An itemized expense has
+/// `expense_line`s: each line is shared by its own members, and only the rest of the amount is
+/// split among `split_among` (see `ExpenseLineData`).
 @Serializable
 data class ExpenseData (
 	/// What it was for, e.g. "Rent" or "Weekly shop".
@@ -262,6 +267,28 @@ data class ExpenseData (
 	val note: String? = null,
 	/// Missing or null means `expense`.
 	val kind: ExpenseKind? = null
+)
+
+/// One line of an itemized expense, e.g. one article on a receipt. Settlements have no lines.
+/// 
+/// Each line's `amount_minor` is split equally among the line's `split_among`; whatever the
+/// lines don't cover (the expense's `amount_minor` minus the sum of its lines, which may be
+/// negative) is split among the expense's `split_among`. The exact rules and rounding are in
+/// docs/API.md and `docs/fixtures/expense-line-split.json`.
+@Serializable
+data class ExpenseLineData (
+	/// The expense this line belongs to. Set on create; can't be changed later.
+	val expense_id: String,
+	/// What it was, e.g. "Shampoo". 1–200 characters.
+	val name: String,
+	/// Price in minor units of the expense's currency. Not zero; negative for returns,
+	/// bottle deposit refunds and discounts.
+	val amount_minor: Long,
+	/// Members who share this line equally. Not empty, no duplicates. They needn't be in the
+	/// expense's `split_among`.
+	val split_among: List<String>,
+	/// Display order within the expense, ascending; ties are broken by line ID.
+	val position: Int
 )
 
 @Serializable
@@ -550,6 +577,9 @@ sealed class OpAction {
 	@Serializable
 	@SerialName("set_store")
 	data class SetStore(val value: StoreField): OpAction()
+	@Serializable
+	@SerialName("set_expense_line")
+	data class SetExpenseLine(val value: ExpenseLineField): OpAction()
 }
 
 /// A single change made by a client. Applying an op twice has no extra effect,
@@ -817,6 +847,8 @@ enum class EntityKind(val string: String) {
 	Category("category"),
 	@SerialName("store")
 	Store("store"),
+	@SerialName("expense_line")
+	ExpenseLine("expense_line"),
 }
 
 @Serializable
@@ -845,6 +877,23 @@ sealed class ExpenseField {
 	@Serializable
 	@SerialName("note")
 	data class Note(val value: String?): ExpenseField()
+}
+
+/// There's no `expense_id` variant: a line stays with its expense.
+@Serializable
+sealed class ExpenseLineField {
+	@Serializable
+	@SerialName("name")
+	data class Name(val value: String): ExpenseLineField()
+	@Serializable
+	@SerialName("amount_minor")
+	data class AmountMinor(val value: Long): ExpenseLineField()
+	@Serializable
+	@SerialName("split_among")
+	data class SplitAmong(val value: List<String>): ExpenseLineField()
+	@Serializable
+	@SerialName("position")
+	data class Position(val value: Int): ExpenseLineField()
 }
 
 @Serializable

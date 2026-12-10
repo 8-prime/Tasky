@@ -100,6 +100,7 @@ suspend fun EntityDao.getVisible(kind: EntityKind, id: String): EntityData? = wh
     EntityKind.Expense -> expense(id)?.let { EntityData.Expense(it.toData()) }
     EntityKind.Category -> category(id)?.let { EntityData.Category(it.toData()) }
     EntityKind.Store -> store(id)?.let { EntityData.Store(it.toData()) }
+    EntityKind.ExpenseLine -> null // Itemized expenses: handled in #38.
 }
 
 /** Writes the visible state of an entity; `null` removes it. */
@@ -124,6 +125,7 @@ suspend fun EntityDao.putVisible(id: String, data: EntityData?) {
         is EntityData.Expense -> upsert(data.value.toRow(id))
         is EntityData.Category -> data.value.let { upsert(CategoryRow(id, it.name, it.key)) }
         is EntityData.Store -> data.value.let { upsert(StoreRow(id, it.name, it.category_order.joinToString(","))) }
+        is EntityData.ExpenseLine -> Unit // Itemized expenses: handled in #38.
     }
 }
 

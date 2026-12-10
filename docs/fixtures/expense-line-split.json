@@ -1,0 +1,357 @@
+{
+  "_semantics": [
+    "Each member's share of one expense, and the balances that follow. All amounts are integers in minor units (cents). Ids are lowercase UUID strings; ascending means plain string comparison.",
+    "split(x, S) for an amount x and distinct member ids S: sort S ascending; n = |S|, q = |x| div n, r = |x| mod n. The first r ids get q + 1, the others q. If x is negative, negate every share. The shares always add up to x.",
+    "An expense's lines are its live (not deleted) `expense_line` entities, i.e. those whose `expense_id` is the expense. Their order (`position`) does not change the result. Settlements have no lines.",
+    "remainder = expense.amount_minor - sum of the lines' amount_minor. It may be zero or negative. Without lines it is the whole amount.",
+    "Shares: every line contributes split(line.amount_minor, line.split_among), and the remainder contributes split(remainder, expense.split_among). A member's share is the sum of their contributions. Without lines this is the plain equal split of the whole amount, unchanged from before lines existed.",
+    "Members of a line need not be in the expense's `split_among`.",
+    "Balances: `paid_by` gets +expense.amount_minor and every member gets -share.",
+    "`expected_remainder` is the remainder. `expected_shares` has every member named in the expense's or any line's `split_among`, even with a share of 0; its values add up to expense.amount_minor. `expected_balances` has the same members plus `paid_by`; its values add up to 0. Keys are in ascending order.",
+    "`members` and the line names are only there for people reading the file."
+  ],
+  "members": {
+    "00000000-0000-0000-0000-00000000000a": "Anna",
+    "00000000-0000-0000-0000-00000000000b": "Ben",
+    "00000000-0000-0000-0000-00000000000c": "Cleo",
+    "00000000-0000-0000-0000-00000000000d": "Dan"
+  },
+  "cases": [
+    {
+      "name": "no lines: equal split, the first ids get the extra cent",
+      "expense": {
+        "amount_minor": 1000,
+        "paid_by": "00000000-0000-0000-0000-00000000000a",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000c",
+          "00000000-0000-0000-0000-00000000000a",
+          "00000000-0000-0000-0000-00000000000b"
+        ]
+      },
+      "lines": [],
+      "expected_remainder": 1000,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": 334,
+        "00000000-0000-0000-0000-00000000000b": 333,
+        "00000000-0000-0000-0000-00000000000c": 333
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": 666,
+        "00000000-0000-0000-0000-00000000000b": -333,
+        "00000000-0000-0000-0000-00000000000c": -333
+      }
+    },
+    {
+      "name": "one line for one person, the rest shared",
+      "expense": {
+        "amount_minor": 4250,
+        "paid_by": "00000000-0000-0000-0000-00000000000a",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000a",
+          "00000000-0000-0000-0000-00000000000b"
+        ]
+      },
+      "lines": [
+        {
+          "name": "Shampoo",
+          "amount_minor": 399,
+          "split_among": ["00000000-0000-0000-0000-00000000000b"]
+        }
+      ],
+      "expected_remainder": 3851,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": 1926,
+        "00000000-0000-0000-0000-00000000000b": 2324
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": 2324,
+        "00000000-0000-0000-0000-00000000000b": -2324
+      }
+    },
+    {
+      "name": "all of it in lines: remainder 0, an expense member without lines owes nothing",
+      "expense": {
+        "amount_minor": 2000,
+        "paid_by": "00000000-0000-0000-0000-00000000000b",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000a",
+          "00000000-0000-0000-0000-00000000000b",
+          "00000000-0000-0000-0000-00000000000c"
+        ]
+      },
+      "lines": [
+        {
+          "name": "Pizza Margherita",
+          "amount_minor": 850,
+          "split_among": ["00000000-0000-0000-0000-00000000000a"]
+        },
+        {
+          "name": "Pizza Funghi",
+          "amount_minor": 950,
+          "split_among": ["00000000-0000-0000-0000-00000000000b"]
+        },
+        {
+          "name": "Tiramisu",
+          "amount_minor": 200,
+          "split_among": [
+            "00000000-0000-0000-0000-00000000000b",
+            "00000000-0000-0000-0000-00000000000a"
+          ]
+        }
+      ],
+      "expected_remainder": 0,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": 950,
+        "00000000-0000-0000-0000-00000000000b": 1050,
+        "00000000-0000-0000-0000-00000000000c": 0
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": -950,
+        "00000000-0000-0000-0000-00000000000b": 950,
+        "00000000-0000-0000-0000-00000000000c": 0
+      }
+    },
+    {
+      "name": "bottle deposit and an empties return (negative line)",
+      "expense": {
+        "amount_minor": 1529,
+        "paid_by": "00000000-0000-0000-0000-00000000000c",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000a",
+          "00000000-0000-0000-0000-00000000000b",
+          "00000000-0000-0000-0000-00000000000c"
+        ]
+      },
+      "lines": [
+        {
+          "name": "Sparkling water 6 x 1.5 l",
+          "amount_minor": 294,
+          "split_among": [
+            "00000000-0000-0000-0000-00000000000a",
+            "00000000-0000-0000-0000-00000000000b",
+            "00000000-0000-0000-0000-00000000000c"
+          ]
+        },
+        {
+          "name": "Deposit",
+          "amount_minor": 150,
+          "split_among": [
+            "00000000-0000-0000-0000-00000000000a",
+            "00000000-0000-0000-0000-00000000000b",
+            "00000000-0000-0000-0000-00000000000c"
+          ]
+        },
+        {
+          "name": "Empties return",
+          "amount_minor": -325,
+          "split_among": ["00000000-0000-0000-0000-00000000000b"]
+        },
+        {
+          "name": "Chocolate",
+          "amount_minor": 129,
+          "split_among": ["00000000-0000-0000-0000-00000000000c"]
+        }
+      ],
+      "expected_remainder": 1281,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": 575,
+        "00000000-0000-0000-0000-00000000000b": 250,
+        "00000000-0000-0000-0000-00000000000c": 704
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": -575,
+        "00000000-0000-0000-0000-00000000000b": -250,
+        "00000000-0000-0000-0000-00000000000c": 825
+      }
+    },
+    {
+      "name": "negative remainder (a discount on the whole receipt), split unevenly",
+      "expense": {
+        "amount_minor": 1000,
+        "paid_by": "00000000-0000-0000-0000-00000000000a",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000b",
+          "00000000-0000-0000-0000-00000000000a"
+        ]
+      },
+      "lines": [
+        {
+          "name": "Wine",
+          "amount_minor": 700,
+          "split_among": ["00000000-0000-0000-0000-00000000000a"]
+        },
+        {
+          "name": "Cheese",
+          "amount_minor": 501,
+          "split_among": ["00000000-0000-0000-0000-00000000000b"]
+        }
+      ],
+      "expected_remainder": -201,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": 599,
+        "00000000-0000-0000-0000-00000000000b": 401
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": 401,
+        "00000000-0000-0000-0000-00000000000b": -401
+      }
+    },
+    {
+      "name": "negative remainder larger than the shared part: other members are credited",
+      "expense": {
+        "amount_minor": 1000,
+        "paid_by": "00000000-0000-0000-0000-00000000000c",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000c",
+          "00000000-0000-0000-0000-00000000000b",
+          "00000000-0000-0000-0000-00000000000a"
+        ]
+      },
+      "lines": [
+        {
+          "name": "Desk lamp",
+          "amount_minor": 1005,
+          "split_among": ["00000000-0000-0000-0000-00000000000c"]
+        }
+      ],
+      "expected_remainder": -5,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": -2,
+        "00000000-0000-0000-0000-00000000000b": -2,
+        "00000000-0000-0000-0000-00000000000c": 1004
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": 2,
+        "00000000-0000-0000-0000-00000000000b": 2,
+        "00000000-0000-0000-0000-00000000000c": -4
+      }
+    },
+    {
+      "name": "uneven positive amounts in a line and in the remainder",
+      "expense": {
+        "amount_minor": 1001,
+        "paid_by": "00000000-0000-0000-0000-00000000000b",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000b",
+          "00000000-0000-0000-0000-00000000000c",
+          "00000000-0000-0000-0000-00000000000a"
+        ]
+      },
+      "lines": [
+        {
+          "name": "Cat food",
+          "amount_minor": 499,
+          "split_among": [
+            "00000000-0000-0000-0000-00000000000c",
+            "00000000-0000-0000-0000-00000000000a"
+          ]
+        }
+      ],
+      "expected_remainder": 502,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": 418,
+        "00000000-0000-0000-0000-00000000000b": 167,
+        "00000000-0000-0000-0000-00000000000c": 416
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": -418,
+        "00000000-0000-0000-0000-00000000000b": 834,
+        "00000000-0000-0000-0000-00000000000c": -416
+      }
+    },
+    {
+      "name": "uneven negative line: the first ids get the extra negative cent",
+      "expense": {
+        "amount_minor": 1000,
+        "paid_by": "00000000-0000-0000-0000-00000000000a",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000a",
+          "00000000-0000-0000-0000-00000000000b",
+          "00000000-0000-0000-0000-00000000000c"
+        ]
+      },
+      "lines": [
+        {
+          "name": "Voucher",
+          "amount_minor": -7,
+          "split_among": [
+            "00000000-0000-0000-0000-00000000000c",
+            "00000000-0000-0000-0000-00000000000a",
+            "00000000-0000-0000-0000-00000000000b"
+          ]
+        }
+      ],
+      "expected_remainder": 1007,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": 333,
+        "00000000-0000-0000-0000-00000000000b": 334,
+        "00000000-0000-0000-0000-00000000000c": 333
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": 667,
+        "00000000-0000-0000-0000-00000000000b": -334,
+        "00000000-0000-0000-0000-00000000000c": -333
+      }
+    },
+    {
+      "name": "a member in a line but not in the expense's split_among",
+      "expense": {
+        "amount_minor": 3000,
+        "paid_by": "00000000-0000-0000-0000-00000000000a",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000a",
+          "00000000-0000-0000-0000-00000000000b"
+        ]
+      },
+      "lines": [
+        {
+          "name": "Train tickets",
+          "amount_minor": 999,
+          "split_among": [
+            "00000000-0000-0000-0000-00000000000d",
+            "00000000-0000-0000-0000-00000000000b"
+          ]
+        }
+      ],
+      "expected_remainder": 2001,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": 1001,
+        "00000000-0000-0000-0000-00000000000b": 1500,
+        "00000000-0000-0000-0000-00000000000d": 499
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": 1999,
+        "00000000-0000-0000-0000-00000000000b": -1500,
+        "00000000-0000-0000-0000-00000000000d": -499
+      }
+    },
+    {
+      "name": "the payer shares nothing",
+      "expense": {
+        "amount_minor": 600,
+        "paid_by": "00000000-0000-0000-0000-00000000000d",
+        "split_among": [
+          "00000000-0000-0000-0000-00000000000b",
+          "00000000-0000-0000-0000-00000000000a"
+        ]
+      },
+      "lines": [
+        {
+          "name": "Nappies",
+          "amount_minor": 450,
+          "split_among": ["00000000-0000-0000-0000-00000000000a"]
+        }
+      ],
+      "expected_remainder": 150,
+      "expected_shares": {
+        "00000000-0000-0000-0000-00000000000a": 525,
+        "00000000-0000-0000-0000-00000000000b": 75
+      },
+      "expected_balances": {
+        "00000000-0000-0000-0000-00000000000a": -525,
+        "00000000-0000-0000-0000-00000000000b": -75,
+        "00000000-0000-0000-0000-00000000000d": 600
+      }
+    }
+  ]
+}

@@ -125,10 +125,11 @@ async fn current_and_newer_apps_are_served_and_see_the_versions() {
 
 /// Version 3 added recipe field changes that version 2 apps can't decode, so they must update.
 /// Scripts with an API token and no header still count as the current version. Version 4 (meal
-/// sharing) only added endpoints, so version 3 apps still work.
+/// sharing) only added endpoints, and version 5 (expense lines) is additive until the apps can
+/// itemize (#38), so version 3 apps still work.
 #[tokio::test]
 async fn version_2_apps_must_update_for_recipes_but_scripts_needn_t() {
-    assert_eq!(API_VERSION, 4);
+    assert_eq!(API_VERSION, 5);
     assert_eq!(MIN_CLIENT_API_VERSION, 3);
     let s = TestServer::start().await;
     let anna = s.create_household("anna").await;
@@ -138,7 +139,7 @@ async fn version_2_apps_must_update_for_recipes_but_scripts_needn_t() {
         ops: vec![],
         limit: None,
     };
-    for (version, status) in [("2", 426), ("3", 200)] {
+    for (version, status) in [("2", 426), ("3", 200), ("4", 200), ("5", 200)] {
         let res = Client::new()
             .post(&sync_url)
             .header(API_VERSION_HEADER, version)
@@ -148,6 +149,10 @@ async fn version_2_apps_must_update_for_recipes_but_scripts_needn_t() {
             .await
             .unwrap();
         assert_eq!(res.status(), status, "version {version}");
+        if status == 426 {
+            let err: ErrorBody = res.json().await.unwrap();
+            assert_eq!(err.error, ErrorCode::ClientOutdated);
+        }
     }
 
     let token = s.create_token(&anna, "script", false).await.token;

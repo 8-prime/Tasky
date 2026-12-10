@@ -99,6 +99,37 @@ fn expense_shape() {
 }
 
 #[test]
+fn expense_line_shape() {
+    let data = EntityData::ExpenseLine(ExpenseLineData {
+        expense_id: ID,
+        name: "Empties return".into(),
+        amount_minor: -325,
+        split_among: vec![ID],
+        position: 3,
+    });
+    assert_eq!(
+        serde_json::to_value(&data).unwrap(),
+        json!({"type": "expense_line", "value": {
+            "expense_id": "0193a4f1-c2d0-7000-8000-000000000001",
+            "name": "Empties return", "amount_minor": -325,
+            "split_among": ["0193a4f1-c2d0-7000-8000-000000000001"],
+            "position": 3
+        }})
+    );
+    assert_eq!(
+        serde_json::to_value(OpAction::SetExpenseLine(ExpenseLineField::AmountMinor(
+            -299
+        )))
+        .unwrap(),
+        json!({"type": "set_expense_line", "value": {"type": "amount_minor", "value": -299}})
+    );
+    assert_eq!(
+        serde_json::to_value(OpAction::Delete(EntityKind::ExpenseLine)).unwrap(),
+        json!({"type": "delete", "value": "expense_line"})
+    );
+}
+
+#[test]
 fn live_event() {
     let ev = LiveEvent {
         kind: LiveEventKind::HouseholdChanged,

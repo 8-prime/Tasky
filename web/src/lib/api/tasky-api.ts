@@ -129,7 +129,8 @@ export type EntityData =
 	| { type: "list_entry", value: ListEntryData }
 	| { type: "expense", value: ExpenseData }
 	| { type: "category", value: CategoryData }
-	| { type: "store", value: StoreData };
+	| { type: "store", value: StoreData }
+	| { type: "expense_line", value: ExpenseLineData };
 
 /** Current state of a synced entity. */
 export interface Entity {
@@ -199,7 +200,9 @@ export enum ExpenseKind {
  * 
  * Balances follow from the entries alone: `paid_by` is credited `amount_minor`, and each
  * member of `split_among` is debited an equal share (see docs/API.md for the exact rounding).
- * A settlement uses the same rule, which is why it moves debt back.
+ * A settlement uses the same rule, which is why it moves debt back. An itemized expense has
+ * `expense_line`s: each line is shared by its own members, and only the rest of the amount is
+ * split among `split_among` (see `ExpenseLineData`).
  */
 export interface ExpenseData {
 	/** What it was for, e.g. "Rent" or "Weekly shop". */
@@ -222,6 +225,33 @@ export interface ExpenseData {
 	note?: string;
 	/** Missing or null means `expense`. */
 	kind?: ExpenseKind;
+}
+
+/**
+ * One line of an itemized expense, e.g. one article on a receipt. Settlements have no lines.
+ * 
+ * Each line's `amount_minor` is split equally among the line's `split_among`; whatever the
+ * lines don't cover (the expense's `amount_minor` minus the sum of its lines, which may be
+ * negative) is split among the expense's `split_among`. The exact rules and rounding are in
+ * docs/API.md and `docs/fixtures/expense-line-split.json`.
+ */
+export interface ExpenseLineData {
+	/** The expense this line belongs to. Set on create; can't be changed later. */
+	expense_id: string;
+	/** What it was, e.g. "Shampoo". 1–200 characters. */
+	name: string;
+	/**
+	 * Price in minor units of the expense's currency. Not zero; negative for returns,
+	 * bottle deposit refunds and discounts.
+	 */
+	amount_minor: number;
+	/**
+	 * Members who share this line equally. Not empty, no duplicates. They needn't be in the
+	 * expense's `split_among`.
+	 */
+	split_among: string[];
+	/** Display order within the expense, ascending; ties are broken by line ID. */
+	position: number;
 }
 
 export enum Role {
@@ -469,7 +499,8 @@ export type OpAction =
 	| { type: "set_list_entry", value: ListEntryField }
 	| { type: "set_expense", value: ExpenseField }
 	| { type: "set_category", value: CategoryField }
-	| { type: "set_store", value: StoreField };
+	| { type: "set_store", value: StoreField }
+	| { type: "set_expense_line", value: ExpenseLineField };
 
 /**
  * A single change made by a client. Applying an op twice has no extra effect,
@@ -703,6 +734,7 @@ export enum EntityKind {
 	Expense = "expense",
 	Category = "category",
 	Store = "store",
+	ExpenseLine = "expense_line",
 }
 
 export type ExpenseField = 
@@ -714,6 +746,13 @@ export type ExpenseField =
 	| { type: "split_among", value: string[] }
 	| { type: "category", value?: string }
 	| { type: "note", value?: string };
+
+/** There's no `expense_id` variant: a line stays with its expense. */
+export type ExpenseLineField = 
+	| { type: "name", value: string }
+	| { type: "amount_minor", value: number }
+	| { type: "split_among", value: string[] }
+	| { type: "position", value: number };
 
 export type ItemField = 
 	| { type: "name", value: string }

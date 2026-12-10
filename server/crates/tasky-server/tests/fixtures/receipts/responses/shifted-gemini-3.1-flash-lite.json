@@ -1,0 +1,279 @@
+{
+ "seconds": 4.115181448869407,
+ "raw": {
+  "id": "gen-1796767609-kUqrctMsO0IbHfeEsYww",
+  "object": "chat.completion",
+  "created": 1796767609,
+  "model": "google/gemini-3.1-flash-lite",
+  "provider": "Google",
+  "system_fingerprint": null,
+  "service_tier": "default",
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "STOP",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"merchant\": null,\n  \"date\": \"2023-11-28\",\n  \"currency\": \"EUR\",\n  \"total\": 98.65,\n  \"lines\": [\n    {\n      \"name\": \"STEAKHUEFTE\",\n      \"amount\": 5.79\n    },\n    {\n      \"name\": \"RD-HACKFLEISCH\",\n      \"amount\": 4.20\n    },\n    {\n      \"name\": \"HAHNCHSALATCURRY\",\n      \"amount\": 3.99\n    },\n    {\n      \"name\": \"ROSTBRATWU. BACO\",\n      \"amount\": 3.69\n    },\n    {\n      \"name\": \"LOEWENBEISSER\",\n      \"amount\": 1.69\n    },\n    {\n      \"name\": \"POTATO BUNS\",\n      \"amount\": 0.59\n    },\n    {\n      \"name\": \"FRUEHSTUECKSBR. 6\",\n      \"amount\": 4.79\n    },\n    {\n      \"name\": \"BUTTER CHICKEN\",\n      \"amount\": 1.90\n    },\n    {\n      \"name\": \"BANANE BIO\",\n      \"amount\": 0.21\n    },\n    {\n      \"name\": \"INGWER BIO\",\n      \"amount\": 1.99\n    },\n    {\n      \"name\": \"ZWIEB.GEMUESE\",\n      \"amount\": 0.79\n    },\n    {\n      \"name\": \"LAUCHZWIEBEL\",\n      \"amount\": 0.25\n    },\n    {\n      \"name\": \"KAROTTE\",\n      \"amount\": 1.19\n    },\n    {\n      \"name\": \"CHERRYROMATOMATE\",\n      \"amount\": 0.99\n    },\n    {\n      \"name\": \"SALATGURKE\",\n      \"amount\": 2.85\n    },\n    {\n      \"name\": \"ESL MILCH 3, 5%\",\n      \"amount\": 2.67\n    },\n    {\n      \"name\": \"NATURJOGHURT 3, 5\",\n      \"amount\": 2.39\n    },\n    {\n      \"name\": \"KINDER CHO. FRESH\",\n      \"amount\": 2.99\n    },\n    {\n      \"name\": \"2 LAHMACUN\",\n      \"amount\": 1.89\n    },\n    {\n      \"name\": \"TK KUERBIS BIO\",\n      \"amount\": 1.99\n    },\n    {\n      \"name\": \"LAUGENSTANGEN\",\n      \"amount\": 1.99\n    },\n    {\n      \"name\": \"SEMMEL KNOEDEL\",\n      \"amount\": 2.69\n    },\n    {\n      \"name\": \"COLLEZ. FARFALLE\",\n      \"amount\": 1.78\n    },\n    {\n      \"name\": \"UDON NUDELN\",\n      \"amount\": 3.99\n    },\n    {\n      \"name\": \"KNUSPER HONEYS\",\n      \"amount\": 0.69\n    },\n    {\n      \"name\": \"HAEFERFL. ZART\",\n      \"amount\": 1.99\n    },\n    {\n      \"name\": \"BEANZ CLASSIC\",\n      \"amount\": 1.69\n    },\n    {\n      \"name\": \"RAPSOEL JA!\",\n      \"amount\": 2.49\n    },\n    {\n      \"name\": \"LORBEERBLAETTER\",\n      \"amount\": 1.99\n    },\n    {\n      \"name\": \"BOUL. RIND\",\n      \"amount\": 5.99\n    },\n    {\n      \"name\": \"CRISPY CHILI OIL\",\n      \"amount\": 1.49\n    },\n    {\n      \"name\": \"TERIYAKI SAUCE\",\n      \"amount\": 2.79\n    },\n    {\n      \"name\": \"MAYONNAISE\",\n      \"amount\": 2.19\n    },\n    {\n      \"name\": \"ROTKOHL\",\n      \"amount\": 0.89\n    },\n    {\n      \"name\": \"JA ZB SCHOKOLADE\",\n      \"amount\": 4.79\n    },\n    {\n      \"name\": \"ROCHER\",\n      \"amount\": 1.79\n    },\n    {\n      \"name\": \"GUINNESS\",\n      \"amount\": 0.25\n    },\n    {\n      \"name\": \"PFAND 0, 25 EURO\",\n      \"amount\": 2.38\n    },\n    {\n      \"name\": \"ZERO\",\n      \"amount\": 0.50\n    },\n    {\n      \"name\": \"PFAND 0, 25 EURO\",\n      \"amount\": 1.29\n    },\n    {\n      \"name\": \"FUZE TEA\",\n      \"amount\": 0.25\n    },\n    {\n      \"name\": \"PFAND 0, 25 EURO\",\n      \"amount\": -1.00\n    },\n    {\n      \"name\": \"LEERGUT EINWEG\",\n      \"amount\": -1.25\n    },\n    {\n      \"name\": \"LEERGUT EINWEG\",\n      \"amount\": 10.16\n    }\n  ]\n}",
+     "refusal": null,
+     "reasoning": null,
+     "reasoning_details": [
+      {
+       "type": "reasoning.encrypted",
+       "data": "AY89a1+LUHTrcHLx+U31qvE722Im9XCdlS1TeEQDvamd8ucmKxl6WFLWBQ0lzDPnvPGlObWla4fN668oW65WJZoenS0/CKlwZkQjUDKQBzctb1M1TMPJS2l16YNWq9oXIOeI7siteKqftmdH7GMA5riuBqp6J71u/l4FXaoEwg0hqbdnErun9EZAp74Q.eyJlbmRwb2ludF9zbHVnIjoiZ29vZ2xlL2dlbWluaS0zLjEtZmxhc2gtbGl0ZS0yMDI2MDUwN3xnb29nbGUtdmVydGV4L2dsb2JhbCJ9",
+       "format": "google-gemini-v1",
+       "index": 0
+      }
+     ]
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1735,
+   "completion_tokens": 1319,
+   "total_tokens": 3054,
+   "cost": 0.00241225,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.00241225,
+    "upstream_inference_prompt_cost": 0.00043375,
+    "upstream_inference_completions_cost": 0.0019785
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "provider": "Google",
+ "cost": 0.00241225,
+ "tokens": {
+  "prompt_tokens": 1735,
+  "completion_tokens": 1319,
+  "total_tokens": 3054,
+  "cost": 0.00241225,
+  "is_byok": false,
+  "prompt_tokens_details": {
+   "cached_tokens": 0,
+   "cache_write_tokens": 0,
+   "audio_tokens": 0,
+   "video_tokens": 0
+  },
+  "cost_details": {
+   "upstream_inference_cost": 0.00241225,
+   "upstream_inference_prompt_cost": 0.00043375,
+   "upstream_inference_completions_cost": 0.0019785
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 0,
+   "image_tokens": 0,
+   "audio_tokens": 0
+  }
+ },
+ "parsed": {
+  "merchant": null,
+  "date": "2023-11-28",
+  "currency": "EUR",
+  "total": 98.65,
+  "lines": [
+   {
+    "name": "STEAKHUEFTE",
+    "amount": 5.79
+   },
+   {
+    "name": "RD-HACKFLEISCH",
+    "amount": 4.2
+   },
+   {
+    "name": "HAHNCHSALATCURRY",
+    "amount": 3.99
+   },
+   {
+    "name": "ROSTBRATWU. BACO",
+    "amount": 3.69
+   },
+   {
+    "name": "LOEWENBEISSER",
+    "amount": 1.69
+   },
+   {
+    "name": "POTATO BUNS",
+    "amount": 0.59
+   },
+   {
+    "name": "FRUEHSTUECKSBR. 6",
+    "amount": 4.79
+   },
+   {
+    "name": "BUTTER CHICKEN",
+    "amount": 1.9
+   },
+   {
+    "name": "BANANE BIO",
+    "amount": 0.21
+   },
+   {
+    "name": "INGWER BIO",
+    "amount": 1.99
+   },
+   {
+    "name": "ZWIEB.GEMUESE",
+    "amount": 0.79
+   },
+   {
+    "name": "LAUCHZWIEBEL",
+    "amount": 0.25
+   },
+   {
+    "name": "KAROTTE",
+    "amount": 1.19
+   },
+   {
+    "name": "CHERRYROMATOMATE",
+    "amount": 0.99
+   },
+   {
+    "name": "SALATGURKE",
+    "amount": 2.85
+   },
+   {
+    "name": "ESL MILCH 3, 5%",
+    "amount": 2.67
+   },
+   {
+    "name": "NATURJOGHURT 3, 5",
+    "amount": 2.39
+   },
+   {
+    "name": "KINDER CHO. FRESH",
+    "amount": 2.99
+   },
+   {
+    "name": "2 LAHMACUN",
+    "amount": 1.89
+   },
+   {
+    "name": "TK KUERBIS BIO",
+    "amount": 1.99
+   },
+   {
+    "name": "LAUGENSTANGEN",
+    "amount": 1.99
+   },
+   {
+    "name": "SEMMEL KNOEDEL",
+    "amount": 2.69
+   },
+   {
+    "name": "COLLEZ. FARFALLE",
+    "amount": 1.78
+   },
+   {
+    "name": "UDON NUDELN",
+    "amount": 3.99
+   },
+   {
+    "name": "KNUSPER HONEYS",
+    "amount": 0.69
+   },
+   {
+    "name": "HAEFERFL. ZART",
+    "amount": 1.99
+   },
+   {
+    "name": "BEANZ CLASSIC",
+    "amount": 1.69
+   },
+   {
+    "name": "RAPSOEL JA!",
+    "amount": 2.49
+   },
+   {
+    "name": "LORBEERBLAETTER",
+    "amount": 1.99
+   },
+   {
+    "name": "BOUL. RIND",
+    "amount": 5.99
+   },
+   {
+    "name": "CRISPY CHILI OIL",
+    "amount": 1.49
+   },
+   {
+    "name": "TERIYAKI SAUCE",
+    "amount": 2.79
+   },
+   {
+    "name": "MAYONNAISE",
+    "amount": 2.19
+   },
+   {
+    "name": "ROTKOHL",
+    "amount": 0.89
+   },
+   {
+    "name": "JA ZB SCHOKOLADE",
+    "amount": 4.79
+   },
+   {
+    "name": "ROCHER",
+    "amount": 1.79
+   },
+   {
+    "name": "GUINNESS",
+    "amount": 0.25
+   },
+   {
+    "name": "PFAND 0, 25 EURO",
+    "amount": 2.38
+   },
+   {
+    "name": "ZERO",
+    "amount": 0.5
+   },
+   {
+    "name": "PFAND 0, 25 EURO",
+    "amount": 1.29
+   },
+   {
+    "name": "FUZE TEA",
+    "amount": 0.25
+   },
+   {
+    "name": "PFAND 0, 25 EURO",
+    "amount": -1.0
+   },
+   {
+    "name": "LEERGUT EINWEG",
+    "amount": -1.25
+   },
+   {
+    "name": "LEERGUT EINWEG",
+    "amount": 10.16
+   }
+  ]
+ },
+ "model": "google/gemini-3.1-flash-lite",
+ "receipt": "rewe-bremen",
+ "run": 0,
+ "score": {
+  "lines_ok": 2,
+  "lines_want": 44,
+  "lines_got": 44,
+  "extra": 42,
+  "total_ok": true,
+  "sum_ok": true,
+  "sum_diff": 0.0,
+  "perfect": false
+ }
+}

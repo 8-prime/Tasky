@@ -15,8 +15,8 @@ use serde_json::{Map, Value, json};
 use sqlx::SqliteConnection;
 use tasky_api::{
     CategoryData, ContributionData, Entity, EntityData, EntityKind, ExpenseData, ExpenseKind,
-    ItemAlias, MealData, MealIngredientData, Op, OpAction, PlanEntryData, RejectCode, RejectedOp,
-    Seq, StoreData,
+    ExpenseLineData, ItemAlias, MealData, MealIngredientData, Op, OpAction, PlanEntryData,
+    RejectCode, RejectedOp, Seq, StoreData,
 };
 use uuid::Uuid;
 
@@ -126,6 +126,7 @@ fn action_kind(action: &OpAction) -> EntityKind {
         OpAction::SetExpense(_) => EntityKind::Expense,
         OpAction::SetCategory(_) => EntityKind::Category,
         OpAction::SetStore(_) => EntityKind::Store,
+        OpAction::SetExpenseLine(_) => EntityKind::ExpenseLine,
     }
 }
 
@@ -155,6 +156,7 @@ fn field_update(action: &OpAction) -> anyhow::Result<Option<(String, Value)>> {
         OpAction::SetExpense(f) => serde_json::to_value(f)?,
         OpAction::SetCategory(f) => serde_json::to_value(f)?,
         OpAction::SetStore(f) => serde_json::to_value(f)?,
+        OpAction::SetExpenseLine(f) => serde_json::to_value(f)?,
     };
     untag(tagged).map(Some)
 }
@@ -500,6 +502,7 @@ async fn validate(
             }
         }
         EntityData::Expense(d) => validate_expense(conn, ctx, d).await?,
+        EntityData::ExpenseLine(d) => validate_expense_line(conn, ctx, d).await?,
     }
     Ok(())
 }
@@ -525,16 +528,7 @@ async fn validate_expense(
     check_date(&d.date)?;
     check_opt_text(&d.category, "category", 64)?;
     check_opt_text(&d.note, "note", 1000)?;
-    if d.split_among.is_empty() || d.split_among.len() > MAX_SPLIT {
-        return reject(
-            RejectCode::Validation,
-            format!("split_among must name 1 to {MAX_SPLIT} members"),
-        );
-    }
-    let mut seen = std::collections::HashSet::with_capacity(d.split_among.len());
-    if !d.split_among.iter().all(|u| seen.insert(*u)) {
-        return reject(RejectCode::Validation, "split_among has duplicates");
-    }
+    check_split_shape(&d.split_among)?;
     if d.kind == Some(ExpenseKind::Settlement)
         && (d.split_among.len() != 1 || d.split_among[0] == d.paid_by)
     {
@@ -548,6 +542,66 @@ async fn validate_expense(
         check_member(conn, ctx, *user).await?;
     }
     Ok(())
+}
+
+/// `split_among` of an expense or a line: 1 to [MAX_SPLIT] members, no duplicates.
+fn check_split_shape(split_among: &[Uuid]) -> Result<(), OpError> {
+    if split_among.is_empty() || split_among.len() > MAX_SPLIT {
+        return reject(
+            RejectCode::Validation,
+            format!("split_among must name 1 to {MAX_SPLIT} members"),
+        );
+    }
+    let mut seen = std::collections::HashSet::with_capacity(split_among.len());
+    if !split_among.iter().all(|u| seen.insert(*u)) {
+        return reject(RejectCode::Validation, "split_among has duplicates");
+    }
+    Ok(())
+}
+
+async fn validate_expense_line(
+    conn: &mut SqliteConnection,
+    ctx: &Ctx,
+    d: &ExpenseLineData,
+) -> Result<(), OpError> {
+    check_text(&d.name, "name", 200, true)?;
+    if d.amount_minor == 0 || !(-MAX_AMOUNT_MINOR..=MAX_AMOUNT_MINOR).contains(&d.amount_minor) {
+        return reject(
+            RejectCode::Validation,
+            format!(
+                "amount_minor must be between -{MAX_AMOUNT_MINOR} and {MAX_AMOUNT_MINOR}, not 0"
+            ),
+        );
+    }
+    check_split_shape(&d.split_among)?;
+    check_ref(conn, ctx, d.expense_id, EntityKind::Expense).await?;
+    if expense_kind(conn, ctx, d.expense_id).await? == ExpenseKind::Settlement {
+        return reject(RejectCode::Validation, "a settlement can't have lines");
+    }
+    for user in &d.split_among {
+        check_member(conn, ctx, *user).await?;
+    }
+    Ok(())
+}
+
+/// Kind of an expense known to exist in this household (deleted or not).
+async fn expense_kind(
+    conn: &mut SqliteConnection,
+    ctx: &Ctx,
+    id: Uuid,
+) -> Result<ExpenseKind, OpError> {
+    let (kind,): (Option<String>,) = sqlx::query_as(
+        "SELECT json_extract(data, '$.kind') FROM entities
+         WHERE id = ? AND household_id = ? AND kind = 'expense'",
+    )
+    .bind(id.to_string())
+    .bind(ctx.household_id.to_string())
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(match kind.as_deref() {
+        Some("settlement") => ExpenseKind::Settlement,
+        _ => ExpenseKind::Expense,
+    })
 }
 
 /// Most steps a recipe may have.
@@ -1050,6 +1104,22 @@ mod tests {
                 expense(),
             ),
             (OpAction::SetExpense(ExpenseField::Note(None)), expense()),
+            (
+                OpAction::SetExpenseLine(ExpenseLineField::Name("x".into())),
+                expense_line(),
+            ),
+            (
+                OpAction::SetExpenseLine(ExpenseLineField::AmountMinor(-1)),
+                expense_line(),
+            ),
+            (
+                OpAction::SetExpenseLine(ExpenseLineField::SplitAmong(vec![id])),
+                expense_line(),
+            ),
+            (
+                OpAction::SetExpenseLine(ExpenseLineField::Position(1)),
+                expense_line(),
+            ),
         ];
         for (action, data) in samples {
             let (field, _) = field_update(&action).unwrap().unwrap();
@@ -1224,6 +1294,15 @@ mod tests {
             category: None,
             note: None,
             kind: None,
+        })
+    }
+    fn expense_line() -> EntityData {
+        EntityData::ExpenseLine(ExpenseLineData {
+            expense_id: Uuid::nil(),
+            name: "l".into(),
+            amount_minor: 100,
+            split_among: vec![Uuid::nil()],
+            position: 0,
         })
     }
     fn plan() -> EntityData {
