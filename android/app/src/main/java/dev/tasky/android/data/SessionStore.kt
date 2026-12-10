@@ -26,6 +26,8 @@ data class Session(
     val displayName: String,
     val householdId: String,
     val householdName: String,
+    /** Members can scan receipts (`HouseholdDetails.receipt_scanning`), as of the last household refresh. */
+    val receiptScanning: Boolean = false,
 )
 
 /** Encrypts small secrets at rest. */
@@ -86,6 +88,7 @@ class SessionStore(context: Context, private val box: SecretBox) {
             displayName = prefs.getString(K_DISPLAY_NAME, null) ?: "",
             householdId = prefs.getString(K_HOUSEHOLD_ID, null) ?: return null,
             householdName = prefs.getString(K_HOUSEHOLD_NAME, null) ?: "",
+            receiptScanning = prefs.getBoolean(K_RECEIPT_SCANNING, false),
         )
     }
 
@@ -100,6 +103,7 @@ class SessionStore(context: Context, private val box: SecretBox) {
             putString(K_DISPLAY_NAME, s.displayName)
             putString(K_HOUSEHOLD_ID, s.householdId)
             putString(K_HOUSEHOLD_NAME, s.householdName)
+            putBoolean(K_RECEIPT_SCANNING, s.receiptScanning)
         }
         _session.value = s
     }
@@ -113,7 +117,7 @@ class SessionStore(context: Context, private val box: SecretBox) {
     @Synchronized
     fun clear() {
         prefs.edit(commit = true) {
-            listOf(K_SERVER, K_TOKEN, K_USER_ID, K_USERNAME, K_DISPLAY_NAME, K_HOUSEHOLD_ID, K_HOUSEHOLD_NAME)
+            listOf(K_SERVER, K_TOKEN, K_USER_ID, K_USERNAME, K_DISPLAY_NAME, K_HOUSEHOLD_ID, K_HOUSEHOLD_NAME, K_RECEIPT_SCANNING)
                 .forEach(::remove)
         }
         _session.value = null
@@ -151,6 +155,7 @@ class SessionStore(context: Context, private val box: SecretBox) {
         const val K_DISPLAY_NAME = "display_name"
         const val K_HOUSEHOLD_ID = "household_id"
         const val K_HOUSEHOLD_NAME = "household_name"
+        const val K_RECEIPT_SCANNING = "receipt_scanning"
         const val K_NODE = "hlc_node"
         const val K_HLC_MS = "hlc_ms"
         const val K_HLC_COUNTER = "hlc_counter"

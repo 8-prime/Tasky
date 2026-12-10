@@ -80,6 +80,19 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import java.util.UUID
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalResources
+import dev.tasky.android.domain.Receipts
+import dev.tasky.android.ui.LocalSnackbarHostState
+import dev.tasky.android.ui.ReceiptContext
+import dev.tasky.android.ui.receiptErrorMessage
+import kotlinx.coroutines.launch
 
 private sealed interface ExpenseDialog {
     data class Edit(val row: ExpenseRow?) : ExpenseDialog
@@ -91,18 +104,46 @@ private sealed interface ExpenseDialog {
 @Composable
 fun ExpensesScreen(vm: ExpensesViewModel) {
     val s by vm.state.collectAsState()
+    val scan by vm.scan.collectAsState()
+    val availability by vm.scanAvailability.collectAsState()
     var dialog by remember { mutableStateOf<ExpenseDialog?>(null) }
     val dayFormat = remember { DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault()) }
+    val snackbar = LocalSnackbarHostState.current
+    val scope = rememberCoroutineScope()
+    val offlineText = stringResource(R.string.scan_offline)
+    // A photo from "Scan receipt" opens (or fills) the new expense.
+    val capture = rememberReceiptCapture { photo ->
+        if (dialog != ExpenseDialog.Edit(null)) {
+            vm.discardScan()
+            dialog = ExpenseDialog.Edit(null)
+        }
+        vm.scanReceipt(photo)
+    }
 
     Scaffold(
         snackbarHost = { TaskySnackbarHost() },
         topBar = { TaskyTopAppBar(title = { Text(stringResource(R.string.expenses_title)) }) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { dialog = ExpenseDialog.Edit(null) },
-                icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text(stringResource(R.string.expense_new)) },
-            )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (availability != ScanAvailability.Hidden) {
+                    val ready = availability == ScanAvailability.Ready
+                    SmallFloatingActionButton(
+                        onClick = { if (ready) capture.start() else scope.launch { snackbar.showSnackbar(offlineText) } },
+                        containerColor = if (ready) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (ready) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    ) {
+                        Icon(Icons.Filled.DocumentScanner, stringResource(R.string.scan_receipt))
+                    }
+                }
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        vm.discardScan()
+                        dialog = ExpenseDialog.Edit(null)
+                    },
+                    icon = { Icon(Icons.Filled.Add, null) },
+                    text = { Text(stringResource(R.string.expense_new)) },
+                )
+            }
         },
     ) { padding ->
         if (s.isEmpty) {
@@ -132,9 +173,17 @@ fun ExpensesScreen(vm: ExpensesViewModel) {
         null -> Unit
         is ExpenseDialog.Edit -> ExpenseEditor(
             s, d.row,
-            onDismiss = { dialog = null },
-            onSave = { input, baseLines -> vm.save(d.row, input, baseLines); dialog = null },
+            onDismiss = { vm.discardScan(); dialog = null },
+            onSave = { input, baseLines -> vm.save(d.row, input, baseLines); vm.discardScan(); dialog = null },
             onDelete = { vm.delete(it); dialog = null },
+            scanning = if (d.row == null) {
+                ScanControls(
+                    scan, availability, onScan = capture::start, onCancel = { vm.cancelScan() },
+                    owner = s.members.any { it.userId == s.myUserId && it.role == "owner" },
+                )
+            } else {
+                null
+            },
         )
         is ExpenseDialog.Payment -> PaymentEditor(
             s, d.row, d.suggested,
@@ -336,6 +385,8 @@ private fun ExpenseEditor(
     onDismiss: () -> Unit,
     onSave: (TaskyRepository.ExpenseInput, baseLines: List<ExpenseLineRow>) -> Unit,
     onDelete: (ExpenseRow) -> Unit,
+    /** Receipt scanning, for new expenses of households that have it. */
+    scanning: ScanControls? = null,
 ) {
     val fallbackPayer = s.myUserId ?: s.memberIds.firstOrNull()
     var description by rememberSaveable { mutableStateOf(row?.description.orEmpty()) }
@@ -356,6 +407,28 @@ private fun ExpenseEditor(
     var focusLine by remember { mutableStateOf<String?>(null) }
     val parsedLines = parseLines(lines, currency)
     val itemized = lines.isNotEmpty()
+    // A scan's draft fills in the fields once (the token survives rotation, so it isn't applied again).
+    var appliedScan by rememberSaveable { mutableLongStateOf(0L) }
+    var scanMismatch by rememberSaveable { mutableStateOf(false) }
+    val receiptName = stringResource(R.string.scan_default_description)
+    val scanResult = scanning?.state?.result
+    LaunchedEffect(scanResult?.token) {
+        if (scanResult == null || scanResult.token == appliedScan) return@LaunchedEffect
+        appliedScan = scanResult.token
+        val people = (s.memberIds.filter { it in split } + split.filter { it !in s.memberIds }).ifEmpty { s.memberIds }
+        val form = Receipts.form(scanResult.draft, people, LocalDate.now().toString(), receiptName)
+        if (description.isBlank()) description = form.description
+        amount = form.amount
+        currency = form.currency
+        date = form.date
+        lines = form.lines
+        scanMismatch = (scanResult.draft.sum_mismatch_minor ?: 0L) != 0L
+        focusLine = null
+        // The review: the items next to the photo.
+        itemsOpen = form.lines.isNotEmpty()
+    }
+    val photo = scanning?.state?.photo
+    val mismatch = Receipts.mismatch(scanMismatch, parsedLines.valid, parseAmount(amount, currency))
 
     // People the entry mentions who aren't in the cached member list keep their place.
     val people = s.memberIds + split.filter { it !in s.memberIds } + listOfNotNull(paidBy).filter { it !in s.memberIds }
@@ -389,6 +462,7 @@ private fun ExpenseEditor(
             }
         },
     ) {
+        if (scanning != null && scanning.availability != ScanAvailability.Hidden) ScanPanel(scanning)
         TextLine(description, { description = it.take(200) }, R.string.expense_description)
         MoneyFields(amount, { amount = it }, currency, { currency = it })
         DateButton(date) { date = it }
@@ -419,6 +493,7 @@ private fun ExpenseEditor(
             // Itemized: what the items leave, nothing to show when they cover the whole amount.
             SplitHint(total?.let { Expenses.remainder(it, parsedLines.valid) }?.takeUnless { itemized && it == 0L }, currency, split)
         }
+        if (mismatch != null && Money.isValidCode(currency.trim().uppercase())) MismatchWarning(mismatch, currency.trim().uppercase())
         // Settlements are edited in PaymentEditor, so they can't be itemized.
         if (itemized) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
@@ -464,6 +539,8 @@ private fun ExpenseEditor(
                 focusLine = null
                 itemsOpen = false
             },
+            photo = photo,
+            mismatch = mismatch,
         )
     }
 }
@@ -578,4 +655,86 @@ private fun SettleUpDialog(s: ExpensesState, onDismiss: () -> Unit, onPick: (Tra
         confirmButton = { TextButton(onClick = { onPick(null) }) { Text(stringResource(R.string.settle_up_other)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
     )
+}
+
+/** What the expense editor needs for receipt scanning. */
+internal class ScanControls(
+    val state: ReceiptScanState,
+    val availability: ScanAvailability,
+    val onScan: () -> Unit,
+    val onCancel: () -> Unit,
+    /** The user owns the household and can fix its setup (error messages say so). */
+    val owner: Boolean,
+)
+
+/**
+ * The top of a new expense: "Scan receipt", then the scan's progress (the fields stay editable), its
+ * error with "Scan again", or a reminder to compare the items with the photo.
+ */
+@Composable
+private fun ScanPanel(scan: ScanControls) {
+    val state = scan.state
+    val phase = state.phase
+    val ready = scan.availability == ScanAvailability.Ready
+    val muted = LocalContentColor.current.copy(alpha = 0.72f)
+    when {
+        state.busy -> Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (phase is ScanPhase.Uploading) {
+                    CircularProgressIndicator(progress = { phase.fraction }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+                } else {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        when (phase) {
+                            is ScanPhase.Uploading -> stringResource(R.string.scan_uploading, (phase.fraction * 100).toInt())
+                            is ScanPhase.Reading -> stringResource(R.string.scan_reading, phase.seconds)
+                            else -> stringResource(R.string.scan_preparing)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(stringResource(R.string.scan_reading_help), style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+                TextButton(onClick = scan.onCancel) { Text(stringResource(R.string.scan_cancel)) }
+            }
+        }
+        phase is ScanPhase.Failed -> Surface(
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(LocalResources.current.receiptErrorMessage(phase.error, ReceiptContext.Scan, scan.owner), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(if (state.photo != null) R.string.scan_failed_hint_photo else R.string.scan_failed_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                ScanButton(R.string.scan_again, ready, scan.onScan)
+                if (!ready) Text(stringResource(R.string.scan_offline), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        state.photo == null -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ScanButton(R.string.scan_receipt, ready, scan.onScan)
+            Text(
+                stringResource(if (ready) R.string.scan_receipt_help else R.string.scan_offline),
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+            )
+        }
+        else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.scan_compare), style = MaterialTheme.typography.bodySmall, color = muted)
+            ScanButton(R.string.scan_another, ready, scan.onScan)
+            if (!ready) Text(stringResource(R.string.scan_offline), style = MaterialTheme.typography.bodySmall, color = muted)
+        }
+    }
+}
+
+@Composable
+private fun ScanButton(label: Int, enabled: Boolean, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Filled.DocumentScanner, null, Modifier.padding(end = 8.dp))
+        Text(stringResource(label))
+    }
 }

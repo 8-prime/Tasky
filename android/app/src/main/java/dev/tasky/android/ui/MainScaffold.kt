@@ -54,6 +54,7 @@ import dev.tasky.android.ui.expenses.ExpensesScreen
 import dev.tasky.android.ui.expenses.ExpensesViewModel
 import dev.tasky.android.ui.household.HouseholdScreen
 import dev.tasky.android.ui.household.HouseholdViewModel
+import dev.tasky.android.ui.household.ReceiptSettingsViewModel
 import dev.tasky.android.ui.list.ShoppingListScreen
 import dev.tasky.android.ui.list.ShoppingListViewModel
 import dev.tasky.android.ui.meals.MealEditScreen
@@ -236,10 +237,17 @@ fun MainScaffold(container: AppContainer, sharedUrl: MutableStateFlow<String?> =
                 MealEditScreen(viewModel { MealEditViewModel(container.repository, route.mealId, container.undo) }) { nav.popBackStack() }
             }
             composable<ExpensesRoute> {
-                ExpensesScreen(viewModel { ExpensesViewModel(container.repository, container.sessions, container.undo) })
+                ExpensesScreen(viewModel { ExpensesViewModel(container.repository, container.sessions, container.undo, container.receiptScanning) })
             }
             composable<HouseholdRoute> {
-                HouseholdScreen(viewModel { HouseholdViewModel(container) })
+                HouseholdScreen(
+                    viewModel { HouseholdViewModel(container) },
+                    viewModel {
+                        ReceiptSettingsViewModel(container::sessionApi, { container.sessions.current?.householdId }) {
+                            container.account.refreshHousehold()
+                        }
+                    },
+                )
             }
         }
     }

@@ -10,6 +10,7 @@ import dev.tasky.android.cooking.CookingTimers
 import dev.tasky.android.data.AccountRepository
 import dev.tasky.android.data.KeystoreSecretBox
 import dev.tasky.android.data.MealSharing
+import dev.tasky.android.data.NetworkStatus
 import dev.tasky.android.data.SessionStore
 import dev.tasky.android.data.TaskyRepository
 import dev.tasky.android.data.db.TaskyDatabase
@@ -21,6 +22,8 @@ import dev.tasky.android.sync.SyncEngine
 import dev.tasky.android.sync.SyncTarget
 import dev.tasky.android.sync.SyncWorker
 import dev.tasky.android.ui.UndoController
+import dev.tasky.android.ui.expenses.ReceiptPhotos
+import dev.tasky.android.ui.expenses.ReceiptScanDeps
 import dev.tasky.api.LiveEventKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +46,21 @@ class AppContainer(private val context: Context) {
         .build()
 
     val hlc = Hlc(sessions.nodeId, sessions.loadHlcState(), persist = sessions::saveHlcState)
+
+    /** Whether the device is online; gates actions that need the server right away (receipt scanning). */
+    val network = NetworkStatus(context)
+
+    /** Receipt scanning for the expenses screen (photos go through app storage, see ReceiptPhotos). */
+    val receiptScanning = ReceiptScanDeps(
+        api = { sessionApi() },
+        householdId = { sessions.current?.householdId },
+        online = network.online,
+        prepare = { uri -> ReceiptPhotos.prepare(context, uri) },
+    )
+
+    init {
+        scope.launch { ReceiptPhotos.clearStale(context) }
+    }
 
     /** Whether the signed-in server's API version fits this app; drives the "update" banner. */
     val versionGate = VersionGate()

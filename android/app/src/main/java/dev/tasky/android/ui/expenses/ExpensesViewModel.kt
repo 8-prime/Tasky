@@ -1,5 +1,6 @@
 package dev.tasky.android.ui.expenses
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tasky.android.R
@@ -13,6 +14,7 @@ import dev.tasky.android.domain.Money
 import dev.tasky.android.domain.Transfer
 import dev.tasky.android.ui.UndoController
 import dev.tasky.android.ui.UndoMessage
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -66,7 +68,32 @@ class ExpensesViewModel(
     private val repo: TaskyRepository,
     private val sessions: SessionStore,
     private val undo: UndoController = UndoController(repo),
+    /** Receipt scanning; null where it isn't offered (tests, screenshots). */
+    receipts: ReceiptScanDeps? = null,
 ) : ViewModel() {
+    private val scanner = receipts?.let { ReceiptScanner(viewModelScope, it) }
+
+    /** The receipt scan of the new expense being entered. */
+    val scan: StateFlow<ReceiptScanState> = scanner?.state ?: MutableStateFlow(ReceiptScanState())
+
+    val scanAvailability: StateFlow<ScanAvailability> =
+        if (receipts == null) {
+            MutableStateFlow(ScanAvailability.Hidden)
+        } else {
+            combine(sessions.session, receipts.online) { s, online -> scanAvailability(s?.receiptScanning == true, online) }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, scanAvailability(sessions.current?.receiptScanning == true, receipts.online.value))
+        }
+
+    fun scanReceipt(photo: Uri) = scanner?.scan(photo)
+    fun cancelScan() = scanner?.cancel()
+
+    /** The new expense was saved or abandoned: its receipt photo goes. */
+    fun discardScan() = scanner?.discard()
+
+    override fun onCleared() {
+        scanner?.discard()
+    }
+
     val state: StateFlow<ExpensesState> =
         combine(repo.queries.expenses(), repo.queries.members(), repo.queries.expenseLines()) { expenses, members, lines ->
             build(expenses, members, sessions.current?.userId, lines)

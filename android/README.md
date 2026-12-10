@@ -3,7 +3,8 @@
 Native Kotlin + Jetpack Compose (Material 3) client for the Tasky server. Offline-first:
 everything you see comes from a local Room database, every edit is applied locally at once
 and queued, and a sync engine exchanges the queue with the server
-(see [docs/API.md](../docs/API.md)). No Firebase or Google Play Services.
+(see [docs/API.md](../docs/API.md)). No Firebase and no Google Play services: receipt photos are
+taken with the system camera app or chosen with the system photo picker (no camera permission needed).
 
 - Application id `dev.eightprime.tasky` (debug builds: `dev.eightprime.tasky.debug`), minSdk 26, compile/target SDK 37.
   The Kotlin namespace stays `dev.tasky.android`; it is internal and independent of the application id.
