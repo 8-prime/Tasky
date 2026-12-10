@@ -6,6 +6,7 @@ import {
   type EntityData,
   type ExpenseData,
   type ExpenseField,
+  type ExpenseLineField,
   type MealIngredientField,
   type MealSlot,
   type Op,
@@ -14,8 +15,9 @@ import {
 } from './api/tasky-api';
 import { snapshot } from './data';
 import type { ProposedContribution } from './domain/mealPlanning';
+import { lineChanges, type LineInput, type LineValues } from './domain/expenses';
 import { emptyDraft, ingredientChanges, mealChanges, mealData, type IngredientValues, type MealDraft } from './domain/recipe';
-import type { ContributionRow, ExpenseRow, MealIngredientRow, MealRow, PlanEntryRow } from './domain/rows';
+import type { ContributionRow, ExpenseLineRow, ExpenseRow, MealIngredientRow, MealRow, PlanEntryRow } from './domain/rows';
 import type { Hlc } from './sync/hlc';
 import type { LocalStore, UndoStep } from './sync/localStore';
 import { normalizeName } from './sync/opApplier';
@@ -49,6 +51,8 @@ export interface ExpenseInput {
   splitAmong: string[];
   category?: string;
   note?: string;
+  /** The expense's lines in display order (none: an equal split). Ignored for settlements. */
+  lines?: LineInput[];
 }
 
 /**
@@ -538,7 +542,9 @@ export class Repository {
       note: clean(input.note),
       kind,
     };
-    this.commit([this.create(id, { type: 'expense', value: data })]);
+    const ops = [this.create(id, { type: 'expense', value: data })];
+    if (kind !== ExpenseKind.Settlement) for (const l of lineChanges([], input.lines ?? []).added) ops.push(this.lineCreate(id, l));
+    this.commit(ops);
     return id;
   }
 
@@ -550,8 +556,12 @@ export class Repository {
     );
   }
 
-  /** Sends only the fields that changed, so concurrent edits to other fields survive. */
-  updateExpense(cur: ExpenseRow, input: ExpenseInput): void {
+  /**
+   * Sends only the fields that changed, so concurrent edits to other fields survive. Lines are
+   * compared with [baseLines], the lines as the dialog opened: one edited, added or removed
+   * meanwhile on another device keeps that change unless this edit touched the same field.
+   */
+  updateExpense(cur: ExpenseRow, input: ExpenseInput, baseLines: readonly ExpenseLineRow[] = []): void {
     const settlement = cur.kind === ExpenseKind.Settlement;
     if (settlement && (input.paidBy !== cur.paid_by || input.splitAmong.join(',') !== cur.split_among.join(','))) {
       // The server validates after every op, and a settlement may never be paid to its own
@@ -572,10 +582,31 @@ export class Repository {
     if (!sameSet(split, cur.split_among)) set({ type: 'split_among', value: split });
     if (clean(input.category) !== cur.category) set({ type: 'category', value: clean(input.category) });
     if (clean(input.note) !== cur.note) set({ type: 'note', value: clean(input.note) });
+    if (!settlement && input.lines) {
+      const live = new Set(this.db.linesOf(cur.id).map((l) => l.id));
+      const changes = lineChanges(baseLines, input.lines);
+      for (const c of changes.changed) {
+        if (!live.has(c.id)) continue; // deleted meanwhile
+        const setLine = (value: ExpenseLineField) => ops.push(this.op(c.id, { type: 'set_expense_line', value }));
+        if (c.name !== undefined) setLine({ type: 'name', value: c.name });
+        if (c.amount_minor !== undefined) setLine({ type: 'amount_minor', value: c.amount_minor });
+        if (c.split_among !== undefined) setLine({ type: 'split_among', value: c.split_among });
+        if (c.position !== undefined) setLine({ type: 'position', value: c.position });
+      }
+      for (const id of changes.removed) if (live.has(id)) ops.push(this.delete(id, EntityKind.ExpenseLine));
+      for (const l of changes.added) ops.push(this.lineCreate(cur.id, l));
+    }
     this.commit(ops);
   }
 
+  private lineCreate(expenseId: string, l: LineValues): Op {
+    return this.create(v7(), { type: 'expense_line', value: { expense_id: expenseId, ...l } });
+  }
+
+  /** Deletes an expense and its lines in one batch; undo brings back the expense first, then its lines. */
   deleteExpense(id: string): Undo | undefined {
-    return this.undoable([this.delete(id, EntityKind.Expense)]);
+    const ops = this.db.linesOf(id).map((l) => this.delete(l.id, EntityKind.ExpenseLine));
+    ops.push(this.delete(id, EntityKind.Expense));
+    return this.undoable(ops);
   }
 }

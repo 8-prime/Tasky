@@ -44,7 +44,7 @@ whenever older apps can't work with the server any more, e.g. when a new entity 
 | 2 | Categories and stores; version headers and `client_outdated`. |
 | 3 | Recipes: steps, prep/cook times, image, tags, course, cuisine, diets, difficulty on `meal`; `section` on `meal_ingredient`. Apps before 3 can't decode the new field changes, so the server refuses them. |
 | 4 | Meal sharing (`/households/{hid}/meal-shares`). Only new endpoints: apps speaking 3 keep working and needn't bump, and the app and web client still send 3. |
-| 5 | Itemized expenses: the `expense_line` entity (`set_expense_line`). Additive for now: apps speaking 3 keep working, and the app and web client still send 3. The minimum client version goes to 5 with the Android itemize PR (#38), so no released app shows wrong balances by splitting itemized expenses equally. |
+| 5 | Itemized expenses: the `expense_line` entity (`set_expense_line`). Additive for now: apps speaking 3 keep working. The web client sends 5 and needs a server with 5 (#37); the Android app still sends 3. The minimum client version goes to 5 with the Android itemize PR (#38), so no released app shows wrong balances by splitting itemized expenses equally. |
 
 - **App → server:** every request carries `X-Tasky-Api-Version`. A missing header counts as version 1.
   Requests below the server's `MIN_CLIENT_API_VERSION` get `426 client_outdated` (except `GET /server-info`
