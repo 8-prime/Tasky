@@ -2,6 +2,7 @@ import { Api, ApiError, IncompatibleError, type Compatibility } from './api/http
 import {
   ErrorCode,
   LiveEventKind,
+  Role,
   type AuthResponse,
   type HouseholdDetails,
   type CreateMealShareRequest,
@@ -11,6 +12,11 @@ import {
   type RedeemMealShareResponse,
   type Member,
   type MeResponse,
+  type ReceiptDraft,
+  type ReceiptModel,
+  type ReceiptProviderSettings,
+  type ReceiptProviderTestResult,
+  type UpdateReceiptProviderRequest,
   type SyncRequest,
   type SyncResponse,
 } from './api/tasky-api';
@@ -160,6 +166,11 @@ class App {
 
   get members(): Member[] {
     return this.household?.members ?? [];
+  }
+
+  /** The signed-in user created the household (and may set up receipt scanning). */
+  get isOwner(): boolean {
+    return this.household?.members.find((m) => m.user_id === this.me)?.role === Role.Owner;
   }
 
   /** A member's display name; deleted accounts show as "Someone". */
@@ -340,6 +351,37 @@ class App {
 
   createInvite(): Promise<InviteResponse> {
     return this.api.request<InviteResponse>('POST', `/households/${this.hid()}/invites`);
+  }
+
+  // ---------- receipt scanning ----------
+
+  receiptProvider(): Promise<ReceiptProviderSettings> {
+    return this.api.request<ReceiptProviderSettings>('GET', `/households/${this.hid()}/receipt-provider`);
+  }
+
+  receiptModels(): Promise<ReceiptModel[]> {
+    return this.api.request<ReceiptModel[]>('GET', `/households/${this.hid()}/receipt-provider/models`);
+  }
+
+  /** Sets up (or changes) receipt scanning, then reloads the household for `receipt_scanning`. */
+  async setReceiptProvider(req: UpdateReceiptProviderRequest): Promise<ReceiptProviderSettings> {
+    const settings = await this.api.request<ReceiptProviderSettings>('PUT', `/households/${this.hid()}/receipt-provider`, req);
+    void this.refreshHousehold();
+    return settings;
+  }
+
+  async removeReceiptProvider(): Promise<void> {
+    await this.api.request('DELETE', `/households/${this.hid()}/receipt-provider`);
+    void this.refreshHousehold();
+  }
+
+  testReceiptProvider(): Promise<ReceiptProviderTestResult> {
+    return this.api.request<ReceiptProviderTestResult>('POST', `/households/${this.hid()}/receipt-provider/test`);
+  }
+
+  /** Reads a receipt photo (a JPEG) into a draft; nothing is saved. Takes seconds, up to minutes. */
+  parseReceipt(photo: Blob, signal?: AbortSignal): Promise<ReceiptDraft> {
+    return this.api.upload<ReceiptDraft>(`/households/${this.hid()}/receipts/parse`, photo, 'image/jpeg', signal);
   }
 
   /** The meal's recipe as a cookbook-style PDF, scaled to `servings`. */

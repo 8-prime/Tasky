@@ -53,6 +53,17 @@
   });
 
   let editing = $state<ExpenseRow | 'new' | undefined>(undefined);
+  /** A receipt photo for the new expense, chosen with "Scan receipt". */
+  let scanFile = $state<File | undefined>(undefined);
+  let scanInput = $state<HTMLInputElement>();
+
+  function photoChosen(e: Event & { currentTarget: HTMLInputElement }) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    scanFile = file;
+    editing = 'new';
+  }
   let settling = $state<{ existing?: ExpenseRow; transfer?: Transfer } | undefined>(undefined);
 
   function open(e: ExpenseRow) {
@@ -85,6 +96,10 @@
   <div class="page-header">
     <h1>Expenses</h1>
     <button class="btn outlined" type="button" onclick={() => (settling = {})}><Icon name="swap" size={18} /> Record a payment</button>
+    {#if app.household?.receipt_scanning}
+      <input bind:this={scanInput} type="file" accept="image/*" capture="environment" hidden onchange={photoChosen} />
+      <button class="btn outlined" type="button" onclick={() => scanInput?.click()}><Icon name="image" size={18} /> Scan receipt</button>
+    {/if}
     <button class="btn filled" type="button" onclick={() => (editing = 'new')}><Icon name="plus" size={18} /> Add expense</button>
   </div>
 
@@ -173,7 +188,13 @@
 </div>
 
 {#if editing}
-  <ExpenseDialog expense={editing === 'new' ? undefined : editing} {defaultCurrency} {categories} onclose={() => (editing = undefined)} />
+  <ExpenseDialog
+    expense={editing === 'new' ? undefined : editing}
+    {defaultCurrency}
+    {categories}
+    scan={editing === 'new' ? scanFile : undefined}
+    onclose={() => ((editing = undefined), (scanFile = undefined))}
+  />
 {/if}
 {#if settling}
   <SettlementDialog existing={settling.existing} transfer={settling.transfer} {defaultCurrency} onclose={() => (settling = undefined)} />

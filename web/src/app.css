@@ -286,6 +286,27 @@ div.field :is(input, select, textarea) {
   background: var(--accent);
   color: var(--on-accent);
 }
+/* A small busy indicator next to text, e.g. while a receipt is being read. */
+.spinner {
+  display: inline-block;
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
 .visually-hidden {
   position: absolute !important;
   width: 1px;
