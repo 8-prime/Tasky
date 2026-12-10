@@ -4,6 +4,7 @@
 #
 #   scripts/version.sh                print the current version
 #   scripts/version.sh set 0.5.0      write it to VERSION, server/Cargo.toml + Cargo.lock, web/package.json + lock
+#   scripts/version.sh set 0.6.0-dev  the same, for develop right after a release (see docs/RELEASING.md)
 #   scripts/version.sh check [v0.5.0] fail unless all of those (and the tag, if given) agree
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,8 +20,8 @@ case "${1:-}" in
     current
     ;;
   set)
-    v="${2:?usage: scripts/version.sh set X.Y.Z}"
-    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $v (expected X.Y.Z)" >&2; exit 1; }
+    v="${2:?usage: scripts/version.sh set X.Y.Z[-dev]}"
+    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev)?$ ]] || { echo "not a version: $v (expected X.Y.Z or X.Y.Z-dev)" >&2; exit 1; }
     echo "$v" > VERSION
     sed -i '/^\[workspace.package\]/,/^\[/s/^version = ".*"/version = "'"$v"'"/' server/Cargo.toml
     for crate in tasky-api tasky-server; do
@@ -44,7 +45,7 @@ case "${1:-}" in
     $ok
     ;;
   *)
-    sed -n '5,7p' "$0" >&2
+    sed -n '5,8p' "$0" >&2
     exit 2
     ;;
 esac
