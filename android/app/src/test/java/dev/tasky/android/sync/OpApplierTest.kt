@@ -7,6 +7,8 @@ import dev.tasky.api.EntityKind
 import dev.tasky.api.ExpenseData
 import dev.tasky.api.ExpenseField
 import dev.tasky.api.ExpenseKind
+import dev.tasky.api.ExpenseLineData
+import dev.tasky.api.ExpenseLineField
 import dev.tasky.api.ItemData
 import dev.tasky.api.ItemField
 import dev.tasky.api.Diet
@@ -58,6 +60,27 @@ class OpApplierTest {
             EntityData.Expense(rent.copy(amount_minor = 120_000, split_among = listOf("b"), category = "Home", paid_by = "b")),
             OpApplier.materialize(null, ops, "me"),
         )
+    }
+
+    @Test
+    fun expenseLineFieldsApplyAndUndo() {
+        val shampoo = ExpenseLineData(expense_id = "e", name = "Shampoo", amount_minor = 399, split_among = listOf("b"), position = 0)
+        val ops = listOf(
+            op("l", OpAction.Create(EntityData.ExpenseLine(shampoo))),
+            op("l", OpAction.SetExpenseLine(ExpenseLineField.Name("Conditioner"))),
+            op("l", OpAction.SetExpenseLine(ExpenseLineField.AmountMinor(-50))),
+            op("l", OpAction.SetExpenseLine(ExpenseLineField.SplitAmong(listOf("a", "b")))),
+            op("l", OpAction.SetExpenseLine(ExpenseLineField.Position(3))),
+        )
+        val after = EntityData.ExpenseLine(
+            shampoo.copy(name = "Conditioner", amount_minor = -50, split_among = listOf("a", "b"), position = 3),
+        )
+        assertEquals(after, OpApplier.materialize(null, ops, "me"))
+        assertEquals(
+            OpAction.SetExpenseLine(ExpenseLineField.SplitAmong(listOf("b"))),
+            OpApplier.inverse(EntityData.ExpenseLine(shampoo), OpAction.SetExpenseLine(ExpenseLineField.SplitAmong(listOf("a")))),
+        )
+        assertEquals(OpAction.Create(after), OpApplier.inverse(after, OpAction.Delete(EntityKind.ExpenseLine)))
     }
 
     @Test

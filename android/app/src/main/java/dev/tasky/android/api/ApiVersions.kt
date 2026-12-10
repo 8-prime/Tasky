@@ -13,11 +13,11 @@ import java.io.IOException
  * `server/crates/tasky-api` (`API_VERSION`, `MIN_CLIENT_API_VERSION`).
  */
 object ApiVersions {
-    /** The wire protocol this app speaks. Sent with every request. 3: recipe fields on meals. */
-    const val APP = 3
+    /** The wire protocol this app speaks. Sent with every request. 5: itemized expenses. */
+    const val APP = 5
 
-    /** Oldest server protocol this app can work with (3: it knows the recipe fields). */
-    const val MIN_SERVER = 3
+    /** Oldest server protocol this app can work with (5: it knows expense lines). */
+    const val MIN_SERVER = 5
 
     const val REQUEST_HEADER = "X-Tasky-Api-Version"
     const val SERVER_HEADER = "X-Tasky-Server-Api-Version"

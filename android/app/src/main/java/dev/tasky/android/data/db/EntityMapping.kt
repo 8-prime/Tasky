@@ -9,6 +9,7 @@ import dev.tasky.api.EntityData
 import dev.tasky.api.EntityKind
 import dev.tasky.api.ExpenseData
 import dev.tasky.api.ExpenseKind
+import dev.tasky.api.ExpenseLineData
 import dev.tasky.api.ItemData
 import dev.tasky.api.ListData
 import dev.tasky.api.ListEntryData
@@ -88,6 +89,15 @@ fun ExpenseData.toRow(id: String) = ExpenseRow(
     splitAmong = split_among.joinToString(","), category = category, note = note, kind = expenseKindCode(kind),
 )
 
+fun ExpenseLineRow.toData() = ExpenseLineData(
+    expense_id = expenseId, name = name, amount_minor = amountMinor, split_among = participants, position = position,
+)
+
+fun ExpenseLineData.toRow(id: String) = ExpenseLineRow(
+    id = id, expenseId = expense_id, name = name, amountMinor = amount_minor,
+    splitAmong = split_among.joinToString(","), position = position,
+)
+
 /** Reads the visible state of an entity. */
 suspend fun EntityDao.getVisible(kind: EntityKind, id: String): EntityData? = when (kind) {
     EntityKind.Item -> item(id)?.let { EntityData.Item(it.toData()) }
@@ -100,7 +110,7 @@ suspend fun EntityDao.getVisible(kind: EntityKind, id: String): EntityData? = wh
     EntityKind.Expense -> expense(id)?.let { EntityData.Expense(it.toData()) }
     EntityKind.Category -> category(id)?.let { EntityData.Category(it.toData()) }
     EntityKind.Store -> store(id)?.let { EntityData.Store(it.toData()) }
-    EntityKind.ExpenseLine -> null // Itemized expenses: handled in #38.
+    EntityKind.ExpenseLine -> expenseLine(id)?.let { EntityData.ExpenseLine(it.toData()) }
 }
 
 /** Writes the visible state of an entity; `null` removes it. */
@@ -125,7 +135,7 @@ suspend fun EntityDao.putVisible(id: String, data: EntityData?) {
         is EntityData.Expense -> upsert(data.value.toRow(id))
         is EntityData.Category -> data.value.let { upsert(CategoryRow(id, it.name, it.key)) }
         is EntityData.Store -> data.value.let { upsert(StoreRow(id, it.name, it.category_order.joinToString(","))) }
-        is EntityData.ExpenseLine -> Unit // Itemized expenses: handled in #38.
+        is EntityData.ExpenseLine -> upsert(data.value.toRow(id))
     }
 }
 
@@ -141,6 +151,7 @@ suspend fun EntityDao.deleteVisible(id: String) {
     deleteExpense(id)
     deleteCategory(id)
     deleteStore(id)
+    deleteExpenseLine(id)
 }
 
 suspend fun EntityDao.clearVisible() {
@@ -154,4 +165,5 @@ suspend fun EntityDao.clearVisible() {
     clearExpenses()
     clearCategories()
     clearStores()
+    clearExpenseLines()
 }

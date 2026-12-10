@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -49,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -58,7 +61,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tasky.android.R
 import dev.tasky.android.data.TaskyRepository
+import dev.tasky.android.data.db.ExpenseLineRow
 import dev.tasky.android.data.db.ExpenseRow
+import dev.tasky.android.domain.ExpenseLines
 import dev.tasky.android.domain.Expenses
 import dev.tasky.android.domain.Money
 import dev.tasky.android.domain.Transfer
@@ -74,6 +79,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.UUID
 
 private sealed interface ExpenseDialog {
     data class Edit(val row: ExpenseRow?) : ExpenseDialog
@@ -127,7 +133,7 @@ fun ExpensesScreen(vm: ExpensesViewModel) {
         is ExpenseDialog.Edit -> ExpenseEditor(
             s, d.row,
             onDismiss = { dialog = null },
-            onSave = { input -> vm.save(d.row, input); dialog = null },
+            onSave = { input, baseLines -> vm.save(d.row, input, baseLines); dialog = null },
             onDelete = { vm.delete(it); dialog = null },
         )
         is ExpenseDialog.Payment -> PaymentEditor(
@@ -225,18 +231,34 @@ private fun ExpenseItem(e: ExpenseRow, s: ExpensesState, dayFormat: DateTimeForm
         )
         return
     }
+    val lines = s.linesOf(e.id)
+    val shares = Expenses.expenseShares(e, lines)
     val everyone = s.memberIds.isNotEmpty() && e.participants.toSet() == s.memberIds.toSet()
     val split = when {
+        lines.isNotEmpty() -> stringResource(R.string.expense_paid, payer)
         everyone -> stringResource(R.string.expense_paid_shared_everyone, payer)
         e.participants.size == 1 -> stringResource(R.string.expense_paid_for, payer, s.name(e.participants[0]) ?: unknown)
         else -> stringResource(R.string.expense_paid_shared, payer, e.participants.joinToString(", ") { s.name(it) ?: unknown })
     }
-    val mine = s.myUserId?.let { Expenses.shares(e.amountMinor, e.participants)[it] }
+    // Itemized: what each person owes, e.g. `Anna €19.26 · Ben €23.24` (zero shares left out).
+    val perPerson = if (lines.isEmpty()) null else s.inMemberOrder(shares.filterValues { it != 0L }.keys)
+        .joinToString(" · ") { "${s.name(it) ?: unknown} ${Money.format(shares.getValue(it), e.currency)}" }
+    val mine = s.myUserId?.let { shares[it] }
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         overlineContent = { Text(listOfNotNull(day, e.category).joinToString(" · ")) },
-        headlineContent = { Text(e.description, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(split, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        headlineContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(e.description, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (lines.isNotEmpty()) ItemsMarker(lines.size)
+            }
+        },
+        supportingContent = {
+            Column {
+                Text(split, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (perPerson != null) Text(perPerson, style = MaterialTheme.typography.bodySmall)
+            }
+        },
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
                 Text(amount, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -312,7 +334,7 @@ private fun ExpenseEditor(
     s: ExpensesState,
     row: ExpenseRow?,
     onDismiss: () -> Unit,
-    onSave: (TaskyRepository.ExpenseInput) -> Unit,
+    onSave: (TaskyRepository.ExpenseInput, baseLines: List<ExpenseLineRow>) -> Unit,
     onDelete: (ExpenseRow) -> Unit,
 ) {
     val fallbackPayer = s.myUserId ?: s.memberIds.firstOrNull()
@@ -325,6 +347,15 @@ private fun ExpenseEditor(
     var split by rememberSaveable { mutableStateOf(row?.participants ?: s.memberIds.ifEmpty { listOfNotNull(fallbackPayer) }) }
     var category by rememberSaveable { mutableStateOf(row?.category.orEmpty()) }
     var note by rememberSaveable { mutableStateOf(row?.note.orEmpty()) }
+    // The lines as the editor opened, so saving sends only what was changed here.
+    val baseLines = remember(row?.id) { row?.let { s.linesOf(it.id) }.orEmpty() }
+    var lines by rememberSaveable(stateSaver = LineDraftsSaver) {
+        mutableStateOf(baseLines.map { ExpenseLines.draft(UUID.randomUUID().toString(), it, row!!.currency) })
+    }
+    var itemsOpen by rememberSaveable { mutableStateOf(false) }
+    var focusLine by remember { mutableStateOf<String?>(null) }
+    val parsedLines = parseLines(lines, currency)
+    val itemized = lines.isNotEmpty()
 
     // People the entry mentions who aren't in the cached member list keep their place.
     val people = s.memberIds + split.filter { it !in s.memberIds } + listOfNotNull(paidBy).filter { it !in s.memberIds }
@@ -339,13 +370,14 @@ private fun ExpenseEditor(
             val parsed = parseAmount(amount, currency)
             val payer = paidBy
             TextButton(
-                enabled = description.isNotBlank() && parsed != null && payer != null && split.isNotEmpty(),
+                enabled = description.isNotBlank() && parsed != null && payer != null && split.isNotEmpty() && parsedLines.invalid.isEmpty(),
                 onClick = {
                     onSave(
                         TaskyRepository.ExpenseInput(
                             description = description, amountMinor = parsed!!, currency = code, date = date,
-                            paidBy = payer!!, splitAmong = split, category = category, note = note,
+                            paidBy = payer!!, splitAmong = split, category = category, note = note, lines = parsedLines.valid,
                         ),
+                        baseLines,
                     )
                 },
             ) { Text(stringResource(R.string.action_save)) }
@@ -364,7 +396,11 @@ private fun ExpenseEditor(
             Picker(R.string.expense_paid_by, people.map<String, Pair<String?, String>> { it to label(it) }, paidBy, { paidBy = it })
         }
         if (people.size > 1) {
-            Text(stringResource(R.string.expense_split), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+            Text(
+                stringResource(if (itemized) R.string.expense_split_rest else R.string.expense_split),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = split.toSet() == s.memberIds.toSet(),
@@ -379,10 +415,72 @@ private fun ExpenseEditor(
                     )
                 }
             }
-            SplitHint(parseAmount(amount, currency), currency, split)
+            val total = parseAmount(amount, currency)
+            // Itemized: what the items leave, nothing to show when they cover the whole amount.
+            SplitHint(total?.let { Expenses.remainder(it, parsedLines.valid) }?.takeUnless { itemized && it == 0L }, currency, split)
+        }
+        // Settlements are edited in PaymentEditor, so they can't be itemized.
+        if (itemized) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.expense_items_title), style = MaterialTheme.typography.titleSmall)
+                    val code = currency.trim().uppercase()
+                    Text(
+                        pluralStringResource(R.plurals.expense_items_count, parsedLines.valid.size, parsedLines.valid.size) +
+                            if (Money.isValidCode(code)) ", " + Money.format(parsedLines.valid.sumOf { it.amountMinor }, code) else "",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                TextButton(onClick = { itemsOpen = true }) { Text(stringResource(R.string.expense_items_edit)) }
+            }
+            if (parsedLines.invalid.isNotEmpty()) {
+                Text(stringResource(R.string.expense_items_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            ItemsSummary(s, currency.trim().uppercase(), parseAmount(amount, currency), split, parsedLines.valid)
+        } else {
+            OutlinedButton(
+                onClick = {
+                    // The first item is shared by the expense's people, in household order.
+                    val line = newLineDraft((s.memberIds.filter { it in split } + split.filter { it !in s.memberIds }).ifEmpty { s.memberIds })
+                    lines = listOf(line)
+                    focusLine = line.key
+                    itemsOpen = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ReceiptLong, null, Modifier.padding(end = 8.dp))
+                Text(stringResource(R.string.expense_itemize))
+            }
         }
         SuggestionField(category, { category = it.take(64) }, R.string.field_category, s.categories)
         TextLine(note, { note = it.take(1000) }, R.string.field_note)
+    }
+    if (itemsOpen) {
+        ItemsEditor(
+            s, lines, { lines = it }, currency, parseAmount(amount, currency), split, focusLine,
+            onDone = {
+                // Lines with nothing typed are dropped; none left is an equal split again.
+                lines = lines.filterNot { it.isBlank }
+                focusLine = null
+                itemsOpen = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun ItemsMarker(count: Int) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(start = 8.dp),
+    ) {
+        Icon(Icons.AutoMirrored.Filled.ReceiptLong, null, Modifier.padding(end = 2.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(
+            pluralStringResource(R.plurals.expense_items_count, count, count),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
     }
 }
 

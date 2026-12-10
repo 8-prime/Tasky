@@ -122,8 +122,10 @@ class VersionCheckTest {
 
     @Test
     fun evaluatesVersions() {
-        // API version 3: recipe fields. A version 2 server doesn't know them.
-        assertEquals(3, ApiVersions.APP)
+        // API version 5: itemized expenses. A version 4 server doesn't know expense lines.
+        assertEquals(5, ApiVersions.APP)
+        assertEquals(5, ApiVersions.MIN_SERVER)
+        assertEquals(Compatibility.ServerOutdated, ApiVersions.evaluate(4, 3))
         assertEquals(Compatibility.ServerOutdated, ApiVersions.evaluate(2, 2))
         assertEquals(Compatibility.Ok, ApiVersions.evaluate(ApiVersions.APP, ApiVersions.APP))
         assertEquals(Compatibility.Ok, ApiVersions.evaluate(ApiVersions.APP + 5, ApiVersions.APP))

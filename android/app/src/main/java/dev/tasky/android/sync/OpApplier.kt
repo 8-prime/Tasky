@@ -5,6 +5,7 @@ import dev.tasky.api.ContributionField
 import dev.tasky.api.EntityData
 import dev.tasky.api.EntityKind
 import dev.tasky.api.ExpenseField
+import dev.tasky.api.ExpenseLineField
 import dev.tasky.api.ItemField
 import dev.tasky.api.ListEntryField
 import dev.tasky.api.ListField
@@ -33,7 +34,7 @@ val EntityData.kind: EntityKind
         is EntityData.Expense -> EntityKind.Expense
         is EntityData.Category -> EntityKind.Category
         is EntityData.Store -> EntityKind.Store
-        is EntityData.ExpenseLine -> EntityKind.ExpenseLine // Itemized expenses: handled in #38.
+        is EntityData.ExpenseLine -> EntityKind.ExpenseLine
     }
 
 val OpAction.kind: EntityKind
@@ -50,7 +51,7 @@ val OpAction.kind: EntityKind
         is OpAction.SetExpense -> EntityKind.Expense
         is OpAction.SetCategory -> EntityKind.Category
         is OpAction.SetStore -> EntityKind.Store
-        is OpAction.SetExpenseLine -> EntityKind.ExpenseLine // Itemized expenses: handled in #38.
+        is OpAction.SetExpenseLine -> EntityKind.ExpenseLine
     }
 
 /** Same rule as the server: lowercase, trimmed, single-spaced. */
@@ -212,6 +213,14 @@ object OpApplier {
                 is ExpenseField.SplitAmong -> cur.value.copy(split_among = f.value)
                 is ExpenseField.Category -> cur.value.copy(category = f.value)
                 is ExpenseField.Note -> cur.value.copy(note = f.value)
+            },
+        )
+        cur is EntityData.ExpenseLine && action is OpAction.SetExpenseLine -> EntityData.ExpenseLine(
+            when (val f = action.value) {
+                is ExpenseLineField.Name -> cur.value.copy(name = f.value)
+                is ExpenseLineField.AmountMinor -> cur.value.copy(amount_minor = f.value)
+                is ExpenseLineField.SplitAmong -> cur.value.copy(split_among = f.value)
+                is ExpenseLineField.Position -> cur.value.copy(position = f.value)
             },
         )
         else -> cur
