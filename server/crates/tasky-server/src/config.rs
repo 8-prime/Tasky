@@ -36,4 +36,24 @@ pub struct Config {
         default_value_t = false
     )]
     pub recipe_import_allow_private: bool,
+
+    /// Let household owners set up receipt scanning (photos read by a model through
+    /// OpenRouter, with the household's own key). On by default; `false` turns it off for
+    /// every household.
+    #[arg(
+        long,
+        env = "TASKY_RECEIPT_SCANNING",
+        default_value_t = true,
+        action = clap::ArgAction::Set
+    )]
+    pub receipt_scanning: bool,
+
+    /// OpenRouter API base URL. Only for tests, which point it at a local stand-in.
+    #[arg(
+        long,
+        env = "TASKY_OPENROUTER_BASE_URL",
+        default_value = "https://openrouter.ai/api/v1",
+        hide = true
+    )]
+    pub openrouter_base_url: String,
 }

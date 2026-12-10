@@ -220,6 +220,37 @@ enum class ErrorCode(val string: String) {
 	/// (HTTP 404).
 	@SerialName("invalid_share_code")
 	InvalidShareCode("invalid_share_code"),
+	/// Receipt scanning: the household owner hasn't set up an OpenRouter key and model yet
+	/// (HTTP 409).
+	@SerialName("receipt_scanning_not_configured")
+	ReceiptScanningNotConfigured("receipt_scanning_not_configured"),
+	/// Receipt scanning: OpenRouter refused the household's API key (HTTP 422).
+	@SerialName("provider_key_invalid")
+	ProviderKeyInvalid("provider_key_invalid"),
+	/// Receipt scanning: the household's OpenRouter credits are used up (HTTP 422).
+	@SerialName("provider_credits_exhausted")
+	ProviderCreditsExhausted("provider_credits_exhausted"),
+	/// Receipt scanning: the selected model doesn't exist (any more) on OpenRouter (HTTP 422).
+	@SerialName("model_unavailable")
+	ModelUnavailable("model_unavailable"),
+	/// Receipt scanning: OpenRouter or the model provider is busy or down, or timed out, also
+	/// after a retry (HTTP 503). Try again later.
+	@SerialName("provider_unavailable")
+	ProviderUnavailable("provider_unavailable"),
+	/// Receipt scanning: the model's answer couldn't be read as a receipt (HTTP 422).
+	@SerialName("receipt_unreadable")
+	ReceiptUnreadable("receipt_unreadable"),
+	/// Something of the same kind is already running, e.g. another receipt of the household is
+	/// being read (HTTP 409). Try again when it's done.
+	@SerialName("busy")
+	Busy("busy"),
+	/// Too many requests of this kind for now, e.g. receipt scans per household and hour
+	/// (HTTP 429).
+	@SerialName("rate_limited")
+	RateLimited("rate_limited"),
+	/// The request body is larger than the endpoint accepts (HTTP 413).
+	@SerialName("payload_too_large")
+	PayloadTooLarge("payload_too_large"),
 }
 
 /// Body of every non-2xx response.
@@ -312,7 +343,10 @@ data class Member (
 @Serializable
 data class HouseholdDetails (
 	val household: Household,
-	val members: List<Member>
+	val members: List<Member>,
+	/// Members can scan receipts (`POST /households/{household_id}/receipts/parse`): the
+	/// owner has set up a receipt provider and the server has receipt scanning enabled.
+	val receipt_scanning: Boolean? = null
 )
 
 /// One ingredient line of an imported recipe, split into amount, unit and name. Matching the
@@ -627,6 +661,79 @@ data class PlanEntryData (
 	val note: String? = null
 )
 
+/// One line of a [`ReceiptDraft`].
+@Serializable
+data class ReceiptDraftLine (
+	/// Item text as printed.
+	val name: String,
+	/// Line total in minor units; negative for returns, deposit refunds and discounts. Not 0.
+	val amount_minor: Long
+)
+
+/// A receipt read from a photo (`POST /api/v1/households/{household_id}/receipts/parse`),
+/// for the user to review. Nothing is saved: the client shows it in the itemize screen and
+/// saves an expense with lines as usual.
+@Serializable
+data class ReceiptDraft (
+	/// Shop name, if the model read one.
+	val merchant: String? = null,
+	/// Purchase date `YYYY-MM-DD`, when legible.
+	val date: String? = null,
+	/// ISO 4217 code (uppercase) as read from the receipt; `EUR` when it shows none.
+	val currency: String,
+	/// The final amount paid, in minor units of `currency`.
+	val total_minor: Long,
+	/// Priced lines in receipt order. Lines of 0.00 are left out. Names are 1–200 characters.
+	val lines: List<ReceiptDraftLine>,
+	/// Sum of the lines minus the total, when they differ: a hint that a line was misread or
+	/// missed. Null when they match.
+	val sum_mismatch_minor: Long? = null
+)
+
+/// A model for reading receipts, from `GET /api/v1/households/{household_id}/receipt-provider/models`.
+@Serializable
+data class ReceiptModel (
+	/// OpenRouter model ID.
+	val id: String,
+	/// Display name from OpenRouter.
+	val name: String,
+	/// Read the test receipts reliably in Tasky's evaluation. Recommended models come first,
+	/// the default one first of all.
+	val recommended: Boolean,
+	/// For recommended models: a good fallback model (the next recommended one).
+	val suggested_fallback: String? = null,
+	/// Estimated cost of reading one receipt in US dollars (about 2,000 prompt and 1,500
+	/// completion tokens at OpenRouter's listed prices). Null if OpenRouter lists no prices.
+	val cost_per_receipt_usd: Double? = null
+)
+
+/// `GET /api/v1/households/{household_id}/receipt-provider`: the household's receipt
+/// scanning setup. The API key itself never leaves the server.
+@Serializable
+data class ReceiptProviderSettings (
+	/// An OpenRouter key and model are set up.
+	val configured: Boolean,
+	/// OpenRouter model ID, e.g. `anthropic/claude-haiku-5.5`. Null when not configured.
+	val model: String? = null,
+	/// Model OpenRouter tries when the first one fails.
+	val fallback_model: String? = null,
+	/// The start and end of the key, e.g. `sk-or-…dad`, to recognize it.
+	val key_hint: String? = null
+)
+
+/// `POST /api/v1/households/{household_id}/receipt-provider/test`: the bundled sample receipt
+/// read with the household's settings.
+@Serializable
+data class ReceiptProviderTestResult (
+	/// Every line (name and amount) and the total were read right.
+	val ok: Boolean,
+	/// Lines of the sample receipt read right (same amount, similar name).
+	val lines_matched: Int,
+	val lines_expected: Int,
+	/// How long the model took.
+	val seconds: Double
+)
+
 /// A recipe read from a web page, for the user to review. Nothing is saved: the client shows
 /// it, lets the user fix it and match ingredients to items, then saves a meal as usual
 /// (sync, or `POST /households/{household_id}/meals`).
@@ -793,6 +900,17 @@ data class UpdateHouseholdRequest (
 @Serializable
 data class UpdateMeRequest (
 	val display_name: String
+)
+
+/// `PUT /api/v1/households/{household_id}/receipt-provider` (owner only).
+@Serializable
+data class UpdateReceiptProviderRequest (
+	/// OpenRouter API key. Leave it out to keep the stored one (e.g. to change only the model).
+	val api_key: String? = null,
+	/// OpenRouter model ID. Must accept images and support structured outputs.
+	val model: String,
+	/// Optional second model, tried by OpenRouter when the first one fails.
+	val fallback_model: String? = null
 )
 
 @Serializable

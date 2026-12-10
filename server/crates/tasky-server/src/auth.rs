@@ -250,6 +250,30 @@ impl AuthUser {
             None => Err(AppError::not_found("household not found")),
         }
     }
+
+    /// Like [`Self::require_member`], and fails with `403 forbidden` unless the user owns the
+    /// household.
+    pub async fn require_owner(
+        &self,
+        state: &AppState,
+        household_id: Uuid,
+        what: &str,
+    ) -> AppResult<()> {
+        let role: Option<(String,)> =
+            sqlx::query_as("SELECT role FROM memberships WHERE household_id = ? AND user_id = ?")
+                .bind(household_id.to_string())
+                .bind(self.user_id.to_string())
+                .fetch_optional(&state.db.read)
+                .await?;
+        match role {
+            Some((role,)) if role == "owner" => Ok(()),
+            Some(_) => Err(AppError::new(
+                ErrorCode::Forbidden,
+                format!("only the household owner can {what}"),
+            )),
+            None => Err(AppError::not_found("household not found")),
+        }
+    }
 }
 
 pub fn validate_username(username: &str) -> AppResult<String> {

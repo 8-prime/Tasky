@@ -11,6 +11,7 @@ pub mod hlc;
 pub mod invite;
 pub mod live;
 pub mod openapi;
+pub mod receipts;
 pub mod recipe_import;
 pub mod recipe_pdf;
 pub mod rest;
@@ -36,6 +37,8 @@ pub struct AppState {
     pub live: Arc<live::LiveHub>,
     /// HLCs for changes made through the REST API.
     pub clock: Arc<hlc::Clock>,
+    /// Receipt scanning: OpenRouter client, model list cache, per-household limits.
+    pub receipts: Arc<receipts::Receipts>,
     /// Flips to `true` on shutdown so long-lived WebSocket connections close.
     pub shutdown: watch::Receiver<bool>,
 }
@@ -48,6 +51,7 @@ pub async fn build(config: Config) -> anyhow::Result<(Router, AppState, watch::S
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let state = AppState {
         db,
+        receipts: Arc::new(receipts::Receipts::new(&config.openrouter_base_url)?),
         setup_token: Arc::new(setup_token::SetupToken::new(config.setup_token.clone())),
         config: Arc::new(config),
         live: Arc::new(live::LiveHub::default()),

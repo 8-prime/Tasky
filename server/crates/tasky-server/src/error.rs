@@ -50,7 +50,15 @@ fn status_for(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidUrl
         | ErrorCode::BlockedAddress => StatusCode::BAD_REQUEST,
         ErrorCode::FetchFailed | ErrorCode::TooLarge => StatusCode::BAD_GATEWAY,
-        ErrorCode::NotHtml => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::NotHtml
+        | ErrorCode::ProviderKeyInvalid
+        | ErrorCode::ProviderCreditsExhausted
+        | ErrorCode::ModelUnavailable
+        | ErrorCode::ReceiptUnreadable => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::ProviderUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+        ErrorCode::ReceiptScanningNotConfigured | ErrorCode::Busy => StatusCode::CONFLICT,
+        ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+        ErrorCode::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         ErrorCode::Unauthorized | ErrorCode::InvalidCredentials => StatusCode::UNAUTHORIZED,
         ErrorCode::InvalidSetupToken
         | ErrorCode::InvalidInvite

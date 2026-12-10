@@ -35,6 +35,9 @@ impl TestServer {
             invite_ttl_hours: 48,
             contact: Some("admin@example.com".into()),
             recipe_import_allow_private: false,
+            receipt_scanning: true,
+            // Nothing listens here: tests that scan receipts start a stand-in OpenRouter.
+            openrouter_base_url: "http://127.0.0.1:9/api/v1".into(),
         };
         configure(&mut config);
         let (app, state, shutdown) = tasky_server::build(config).await.unwrap();

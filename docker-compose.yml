@@ -14,6 +14,8 @@ services:
       # TASKY_SETUP_TOKEN: change-me
       # Optional: how to reach you, shown on /privacy and /delete-account.
       # TASKY_CONTACT: you@example.com
+      # Optional: turn receipt scanning (households' own OpenRouter keys) off.
+      # TASKY_RECEIPT_SCANNING: "false"
 
 volumes:
   tasky-data:

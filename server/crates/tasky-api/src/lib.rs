@@ -134,6 +134,28 @@ pub enum ErrorCode {
     /// Meal sharing: the share code is unknown or expired, or the shared meal was deleted
     /// (HTTP 404).
     InvalidShareCode,
+    /// Receipt scanning: the household owner hasn't set up an OpenRouter key and model yet
+    /// (HTTP 409).
+    ReceiptScanningNotConfigured,
+    /// Receipt scanning: OpenRouter refused the household's API key (HTTP 422).
+    ProviderKeyInvalid,
+    /// Receipt scanning: the household's OpenRouter credits are used up (HTTP 422).
+    ProviderCreditsExhausted,
+    /// Receipt scanning: the selected model doesn't exist (any more) on OpenRouter (HTTP 422).
+    ModelUnavailable,
+    /// Receipt scanning: OpenRouter or the model provider is busy or down, or timed out, also
+    /// after a retry (HTTP 503). Try again later.
+    ProviderUnavailable,
+    /// Receipt scanning: the model's answer couldn't be read as a receipt (HTTP 422).
+    ReceiptUnreadable,
+    /// Something of the same kind is already running, e.g. another receipt of the household is
+    /// being read (HTTP 409). Try again when it's done.
+    Busy,
+    /// Too many requests of this kind for now, e.g. receipt scans per household and hour
+    /// (HTTP 429).
+    RateLimited,
+    /// The request body is larger than the endpoint accepts (HTTP 413).
+    PayloadTooLarge,
 }
 
 // ───────────────────────────── Server ─────────────────────────────
@@ -360,6 +382,10 @@ pub struct Member {
 pub struct HouseholdDetails {
     pub household: Household,
     pub members: Vec<Member>,
+    /// Members can scan receipts (`POST /households/{household_id}/receipts/parse`): the
+    /// owner has set up a receipt provider and the server has receipt scanning enabled.
+    #[serde(default)]
+    pub receipt_scanning: bool,
 }
 
 /// `PATCH /api/v1/households/{household_id}`
@@ -1197,4 +1223,140 @@ pub struct IngredientDraft {
     pub note: Option<String>,
     /// Ingredient group from a heading line like "For the sauce:".
     pub section: Option<String>,
+}
+
+// ───────────────────────────── Receipt scanning ─────────────────────────────
+
+/// `GET /api/v1/households/{household_id}/receipt-provider`: the household's receipt
+/// scanning setup. The API key itself never leaves the server.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "configured": true,
+    "model": "anthropic/claude-haiku-5.5",
+    "fallback_model": "google/gemini-3.5-flash-lite",
+    "key_hint": "sk-or-…dad"
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptProviderSettings {
+    /// An OpenRouter key and model are set up.
+    pub configured: bool,
+    /// OpenRouter model ID, e.g. `anthropic/claude-haiku-5.5`. Null when not configured.
+    pub model: Option<String>,
+    /// Model OpenRouter tries when the first one fails.
+    pub fallback_model: Option<String>,
+    /// The start and end of the key, e.g. `sk-or-…dad`, to recognize it.
+    pub key_hint: Option<String>,
+}
+
+/// `PUT /api/v1/households/{household_id}/receipt-provider` (owner only).
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "api_key": "sk-or-v1-…",
+    "model": "anthropic/claude-haiku-5.5",
+    "fallback_model": "google/gemini-3.5-flash-lite"
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct UpdateReceiptProviderRequest {
+    /// OpenRouter API key. Leave it out to keep the stored one (e.g. to change only the model).
+    #[serde(default)]
+    pub api_key: Option<String>,
+    /// OpenRouter model ID. Must accept images and support structured outputs.
+    pub model: String,
+    /// Optional second model, tried by OpenRouter when the first one fails.
+    #[serde(default)]
+    pub fallback_model: Option<String>,
+}
+
+/// A model for reading receipts, from `GET /api/v1/households/{household_id}/receipt-provider/models`.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "id": "anthropic/claude-haiku-5.5",
+    "name": "Anthropic: Claude Haiku 5.5",
+    "recommended": true,
+    "suggested_fallback": "google/gemini-3.5-flash-lite",
+    "cost_per_receipt_usd": 0.0095
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptModel {
+    /// OpenRouter model ID.
+    pub id: String,
+    /// Display name from OpenRouter.
+    pub name: String,
+    /// Read the test receipts reliably in Tasky's evaluation. Recommended models come first,
+    /// the default one first of all.
+    pub recommended: bool,
+    /// For recommended models: a good fallback model (the next recommended one).
+    pub suggested_fallback: Option<String>,
+    /// Estimated cost of reading one receipt in US dollars (about 2,000 prompt and 1,500
+    /// completion tokens at OpenRouter's listed prices). Null if OpenRouter lists no prices.
+    pub cost_per_receipt_usd: Option<f64>,
+}
+
+/// `POST /api/v1/households/{household_id}/receipt-provider/test`: the bundled sample receipt
+/// read with the household's settings.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "ok": true, "lines_matched": 44, "lines_expected": 44, "seconds": 8.1
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptProviderTestResult {
+    /// Every line (name and amount) and the total were read right.
+    pub ok: bool,
+    /// Lines of the sample receipt read right (same amount, similar name).
+    pub lines_matched: i32,
+    pub lines_expected: i32,
+    /// How long the model took.
+    pub seconds: f64,
+}
+
+/// A receipt read from a photo (`POST /api/v1/households/{household_id}/receipts/parse`),
+/// for the user to review. Nothing is saved: the client shows it in the itemize screen and
+/// saves an expense with lines as usual.
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(example = json!({
+    "merchant": "REWE",
+    "date": "2026-11-28",
+    "currency": "EUR",
+    "total_minor": 1291,
+    "lines": [
+        {"name": "STEAKHUEFTE", "amount_minor": 1016},
+        {"name": "PFAND 0,25 EURO", "amount_minor": 25},
+        {"name": "LEERGUT EINWEG", "amount_minor": -125}
+    ],
+    "sum_mismatch_minor": -375
+})))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptDraft {
+    /// Shop name, if the model read one.
+    pub merchant: Option<String>,
+    /// Purchase date `YYYY-MM-DD`, when legible.
+    pub date: Option<String>,
+    /// ISO 4217 code (uppercase) as read from the receipt; `EUR` when it shows none.
+    pub currency: String,
+    /// The final amount paid, in minor units of `currency`.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    pub total_minor: MinorUnits,
+    /// Priced lines in receipt order. Lines of 0.00 are left out. Names are 1–200 characters.
+    pub lines: Vec<ReceiptDraftLine>,
+    /// Sum of the lines minus the total, when they differ: a hint that a line was misread or
+    /// missed. Null when they match.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i64>))]
+    pub sum_mismatch_minor: Option<MinorUnits>,
+}
+
+/// One line of a [`ReceiptDraft`].
+#[typeshare]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ReceiptDraftLine {
+    /// Item text as printed.
+    pub name: String,
+    /// Line total in minor units; negative for returns, deposit refunds and discounts. Not 0.
+    #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+    pub amount_minor: MinorUnits,
 }
