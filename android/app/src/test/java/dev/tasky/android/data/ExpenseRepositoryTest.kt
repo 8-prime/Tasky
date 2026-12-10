@@ -97,9 +97,9 @@ class ExpenseRepositoryTest {
         assertEquals(listOf("Shampoo" to 0, "Deposit" to 1), lines.map { it.name to it.position })
         assertEquals(listOf(399L, -25L), lines.map { it.amountMinor })
         assertTrue(lines.all { it.expenseId == id })
-        // Shampoo for b; the remainder 3876 between a and b.
+        // Shampoo for b; the deposit and the remainder 3876 between a and b: a 1925.5, b 2324.5, a's half cent rounds up.
         val shares = Expenses.expenseShares(db.queries().expenses().first().single(), db.queries().expenseLines().first())
-        assertEquals(mapOf("a" to 1925L, "b" to 2325L), shares)
+        assertEquals(mapOf("a" to 1926L, "b" to 2324L), shares)
     }
 
     @Test

@@ -122,25 +122,6 @@ export function isSettlement(e: ExpenseRow): boolean {
   return e.kind === ExpenseKind.Settlement;
 }
 
-/**
- * Splits [amountMinor] equally between [participants]: sorted by ascending id, each gets
- * `|amount| div n` and the first `|amount| mod n` one cent more; a negative amount is split the
- * same way and every share negated. The shares always add up to the amount.
- */
-export function shares(amountMinor: number, participants: readonly string[]): Map<string, number> {
-  const people = [...new Set(participants)].sort();
-  const out = new Map<string, number>();
-  if (people.length === 0) return out;
-  const abs = Math.abs(amountMinor);
-  const base = Math.floor(abs / people.length);
-  const extra = abs % people.length;
-  people.forEach((id, i) => {
-    const share = base + (i < extra ? 1 : 0);
-    out.set(id, amountMinor < 0 ? 0 - share : share); // `0 - x`, so a zero share isn't -0
-  });
-  return out;
-}
-
 function add(map: Map<string, number>, key: string, value: number): void {
   map.set(key, (map.get(key) ?? 0) + value);
 }
@@ -158,21 +139,67 @@ export function remainder(amountMinor: number, lines: readonly LineAmount[]): nu
   return lines.reduce((rest, l) => rest - l.amount_minor, amountMinor);
 }
 
+const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b));
+/** Rounds towards minus infinity ([d] > 0); BigInt division truncates towards zero. */
+const floorDiv = (n: bigint, d: bigint) => (n % d !== 0n && n < 0n ? n / d - 1n : n / d);
+
 /**
- * Each member's share of one expense (docs/fixtures/expense-line-split.json): every line is
- * split among its own members, and the [remainder] among the expense's `split_among`. Everyone
- * named in the expense or a line is included, even with 0, in ascending id order. Settlements
- * have no lines, so any are ignored.
+ * The share rule of docs/API.md ("Expenses") and docs/fixtures/expense-line-split.json: every
+ * line is shared by its own members and the [remainder] by [splitAmong]; each member's exact
+ * share is rounded once for the whole expense, the leftover cents going to the largest
+ * fractions (ties by ascending id). The shares add up to the amount and each is within a cent of
+ * exact. Everyone named in [splitAmong] or a line is included, even with 0, in ascending id
+ * order. Without lines this is the plain equal split.
  */
+export function splitShares(amountMinor: number, splitAmong: readonly string[], lines: readonly LineAmount[] = []): Map<string, number> {
+  const groups: Array<[number, string[]]> = lines.map((l) => [l.amount_minor, [...new Set(l.split_among)]]);
+  const rest = remainder(amountMinor, lines);
+  if (rest !== 0) groups.push([rest, [...new Set(splitAmong)]]);
+  const shared = groups.filter(([, people]) => people.length > 0);
+  const members = [...new Set([...splitAmong, ...lines.flatMap((l) => l.split_among)])].sort(byId);
+  // Exact shares as N / D with a common denominator. D can be huge (the lcm of up to 100 group
+  // sizes), hence BigInt.
+  let d = 1n;
+  for (const [, people] of shared) d = (d / gcd(d, BigInt(people.length))) * BigInt(people.length);
+  const n = new Map<string, bigint>(members.map((m) => [m, 0n]));
+  for (const [amount, people] of shared) {
+    const part = BigInt(amount) * (d / BigInt(people.length));
+    for (const m of people) n.set(m, n.get(m)! + part);
+  }
+  const floor = new Map<string, bigint>();
+  const fraction = new Map<string, bigint>();
+  for (const [m, v] of n) {
+    const f = floorDiv(v, d);
+    floor.set(m, f);
+    fraction.set(m, v - f * d);
+  }
+  // Cents left after rounding everyone down: one more each for the largest fractions.
+  const total = shared.reduce((sum, [amount]) => sum + BigInt(amount), 0n);
+  const k = Number([...floor.values()].reduce((left, f) => left - f, total));
+  const up = new Set(
+    [...members]
+      .sort((a, b) => {
+        const fa = fraction.get(a)!;
+        const fb = fraction.get(b)!;
+        return fa > fb ? -1 : fa < fb ? 1 : byId(a, b);
+      })
+      .slice(0, k),
+  );
+  return new Map(members.map((m) => [m, Number(floor.get(m)!) + (up.has(m) ? 1 : 0)]));
+}
+
+/** [amountMinor] split equally between [participants] by the same rule: the expense without lines. */
+export function shares(amountMinor: number, participants: readonly string[]): Map<string, number> {
+  return splitShares(amountMinor, participants);
+}
+
+/** Each member's share of one expense ([splitShares]). Settlements have no lines, so any are ignored. */
 export function expenseShares(
   e: Pick<ExpenseRow, 'amount_minor' | 'split_among' | 'kind'>,
   lines: readonly LineAmount[] = [],
 ): Map<string, number> {
-  const parts = e.kind === ExpenseKind.Settlement ? [] : lines;
-  const sum = new Map<string, number>();
-  for (const l of parts) for (const [user, s] of shares(l.amount_minor, l.split_among)) add(sum, user, s);
-  for (const [user, s] of shares(remainder(e.amount_minor, parts), e.split_among)) add(sum, user, s);
-  return new Map([...sum].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return splitShares(e.amount_minor, e.split_among, e.kind === ExpenseKind.Settlement ? [] : lines);
 }
 
 /**

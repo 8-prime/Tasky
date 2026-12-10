@@ -289,18 +289,24 @@ A **list line** is `(list_id, item_id)`. Its contributions are all `contribution
 
 The server only stores entries; balances are derived from them. Every client must use these exact integer rules so all phones show the same numbers, to the cent.
 
-- **Splitting an amount** `x` between distinct ids: sort the ids ascending (as strings); each gets `|x| / n`, and the
-  first `|x| % n` of them get one more. If `x` is negative, split `|x|` that way and negate every share. Shares
-  always add up to `x`.
-  Example: 1000 between `c`, `a`, `b` → `a` 334, `b` 333, `c` 333; −7 between the same → `a` −3, `b` −2, `c` −2.
-- **Shares of an entry without lines:** its `amount_minor` is split between `split_among`.
-- **Shares of an itemized entry:** its lines are the live `expense_line`s with its `expense_id`.
-  1. Each line's `amount_minor` is split between the line's `split_among`.
-  2. The remainder, `amount_minor − Σ line amount_minor`, is split between the entry's `split_among`. It may be
-     zero or negative (e.g. a discount on the whole receipt), and without lines it's the whole amount, so the
-     rule above is the same rule.
-  3. A member's share is the sum of their parts. Members of a line needn't be in the entry's `split_among`, and an
-     entry member without lines can end up with a share of 0, or below 0 when the remainder is negative.
+- **Shares of an entry:** its lines are the live `expense_line`s with its `expense_id` (none for an entry that
+  isn't itemized, and none for settlements).
+  1. The remainder is `amount_minor − Σ line amount_minor`. It may be zero or negative (e.g. a discount on the
+     whole receipt); without lines it's the whole amount.
+  2. The groups are every line (its `amount_minor`, its `split_among`) and the remainder (the remainder, the
+     entry's `split_among`), skipping the remainder if it's 0. Members of a line needn't be in the entry's
+     `split_among`. The members are everyone in the entry's or any line's `split_among`.
+  3. A member's exact share is the sum of `amount / |members of the group|` over the groups they're in. Compute it
+     in integers: `D` = lcm of the groups' sizes, `N(m)` = Σ `amount · D / size` over m's groups. `D · amount` can
+     exceed 2⁵³, so use arbitrary-precision (`BigInt`) or overflow-checked integers.
+  4. Round **once per entry**, not per line (otherwise the odd cents of many lines all land on the same person):
+     `f(m) = floor(N(m) / D)` towards −∞ and `r(m) = N(m) − f(m)·D`. The `k = amount_minor − Σ f(m)` members
+     with the largest `r(m)` get `f(m) + 1`, ties broken by ascending id (as strings); the others get `f(m)`.
+     `0 ≤ k <` number of members, the shares add up to `amount_minor`, and each is within a cent of exact.
+  5. An entry member without lines can end up with a share of 0, or below 0 when the remainder is negative.
+
+  Without lines this is the plain equal split: each of the `n` people gets `amount_minor / n`, and the first
+  `amount_minor % n` by ascending id get one more. Example: 1000 between `c`, `a`, `b` → `a` 334, `b` 333, `c` 333.
 
   The cases in `docs/fixtures/expense-line-split.json` pin this down; every client must pass them.
 - **Balances** are kept per `currency` and never converted. For each entry, `paid_by` gets `+amount_minor` and each person with a share gets `−share`. Positive means the household owes them; the balances of a currency sum to zero.

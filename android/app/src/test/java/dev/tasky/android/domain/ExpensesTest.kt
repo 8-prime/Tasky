@@ -99,10 +99,23 @@ class ExpensesTest {
         ExpenseLineRow(id, expenseId, name, amount, split.joinToString(","), position)
 
     @Test
-    fun negativeAmountsAreSplitLikePositiveOnesAndNegated() {
-        // docs/API.md: −7 between c, a, b → a −3, b −2, c −2.
-        assertEquals(mapOf("a" to -3L, "b" to -2L, "c" to -2L), Expenses.shares(-7, listOf("c", "a", "b")))
+    fun negativeAmountsAreRoundedDownThenLeftoverCentsGoByAscendingId() {
+        assertEquals(mapOf("a" to -2L, "b" to -2L, "c" to -3L), Expenses.shares(-7, listOf("c", "a", "b")))
         assertEquals(-7L, Expenses.shares(-7, listOf("c", "a", "b")).values.sum())
+    }
+
+    @Test
+    fun roundsExactlyEvenWhenTheCommonDenominatorOverflowsALong() {
+        val ids = (0 until 100).map { "m" + it.toString().padStart(3, '0') }
+        // Sizes 89..100: their lcm is far beyond Long.MAX_VALUE.
+        val lines = (0 until 12).map { i -> line("l$i", "x", 999_999_999_999L - i, ids.take(89 + i)) }
+        val amount = 12_000_000_000_001L
+        val got = Expenses.expenseShares(amount, ids, lines)
+        assertEquals(100, got.size)
+        assertEquals(amount, got.values.sum())
+        // m000..m088 are in every group, so their exact shares are equal and their shares differ by at most a cent.
+        val head = ids.take(89).map { got.getValue(it) }
+        assertEquals(1L, head.max() - head.min())
     }
 
     @Test
